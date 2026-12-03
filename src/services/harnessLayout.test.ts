@@ -217,8 +217,10 @@ describe('readers follow the installed harness', () => {
 describe.skipIf(process.env.AIDLC_E2E !== '1')('real `aidlc config` output', () => {
   it.each(['copilot', 'kiro-ide', 'kiro'] as const)('detects a project configured with --harness %s', async (h) => {
     const ws = project([], { memory: false });
-    execFileSync('git', ['init', '-q'], { cwd: ws.fsPath });
-    execFileSync('aidlc', ['config', '--harness', h, '--yes'], { cwd: ws.fsPath, stdio: 'ignore' });
+    // Windows: `aidlc` has no .exe extension, so it only resolves through a shell.
+    const run = { cwd: ws.fsPath, stdio: 'ignore' as const, shell: process.platform === 'win32' };
+    execFileSync('git', ['init', '-q'], run);
+    execFileSync('aidlc', ['config', '--harness', h, '--yes'], run);
     Object.assign(host, h === 'copilot' ? HOSTS.insiders : HOSTS.kiro);
     expect(await detectInstalledHarness(ws)).toBe(h);
     expect(await isAidlcInstalledInWorkspace(ws)).toBe(true);
