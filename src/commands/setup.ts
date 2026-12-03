@@ -3,7 +3,7 @@ import { RuleLoader, RepoAccessError } from '../services/ruleLoader';
 import { BunInstaller } from '../services/bunInstaller';
 import { VariantAccessChecker, isAccessGated } from '../services/variantAccessChecker';
 import { AidlcCli } from '../services/aidlcCli';
-import { AIDLC_VARIANTS, AidlcVariant, getVariant } from '../services/variants';
+import { AIDLC_VARIANTS, AidlcVariant, detectHostHarness, getVariant } from '../services/variants';
 import { amadeusInstallNextSteps, amadeusManualInstallHint } from '../services/installCommands';
 import { detectCliPresence } from '../services/cliPresence';
 
@@ -31,13 +31,22 @@ export class SetupCommand {
       const isConfigured = await this.ruleLoader.isWorkspaceConfigured();
       if (isConfigured) {
         const installed = await this.ruleLoader.installedHarness();
+        const host = detectHostHarness();
+        let summary = 'AIDLC is already installed in this workspace.';
         if (installed) {
           this.outputChannel.appendLine(`Existing AIDLC install detected (harness "${installed}").`);
+          summary = `AIDLC is already installed in this workspace (harness "${installed}"). Reinstall keeps "${installed}".`;
+          if (installed !== host) {
+            // aidlc config refuses a second harness in one project (they share AGENTS.md).
+            summary += ` A project holds one harness, so "${host}" cannot be added beside it; ` +
+              'to switch, remove the existing install first.';
+            this.outputChannel.appendLine(
+              `Note: this project uses "${installed}", not "${host}". Reinstall keeps "${installed}".`
+            );
+          }
         }
         const choice = await vscode.window.showWarningMessage(
-          installed
-            ? `AIDLC is already installed in this workspace (harness "${installed}"). What would you like to do?`
-            : 'AIDLC is already installed in this workspace. What would you like to do?',
+          `${summary} What would you like to do?`,
           'Reinstall (overwrite)',
           'Run Doctor Only',
           'Cancel'

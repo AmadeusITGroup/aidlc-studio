@@ -265,6 +265,43 @@ describe('workspace update (README: aidlc config --dry-run, then aidlc config)',
     expect(seen.some((c) => /--harness kiro-ide/.test(c))).toBe(false);
   });
 
+  it('apply ignores an installed harness the variant does not ship', async () => {
+    // A Kiro-only (custom fork) variant over a copilot project: fall back to
+    // the host-resolved harness instead of passing an unsupported one.
+    existingPaths.add('/ws/.github/skills/aidlc/SKILL.md');
+    const kiroOnly = { ...getVariant('aws'), id: 'custom', supportedHarnesses: ['kiro-ide', 'kiro'] } as ReturnType<typeof getVariant>;
+    const seen: string[] = [];
+    shellRun = async (c) => {
+      seen.push(c);
+      if (/config --yes$/.test(c)) { throw new Error('missing required option --harness'); }
+      return { stdout: 'done', stderr: '' };
+    };
+    const loader = new RuleLoader(makeContext());
+    await loader.applyWorkspaceUpdate(ws, kiroOnly);
+    expect(seen.some((c) => /config --harness kiro-ide --yes$/.test(c))).toBe(true);
+    expect(seen.some((c) => /--harness copilot/.test(c))).toBe(false);
+  });
+
+  it("reinstall (configureWorkspaceForVariant) keeps the project's harness, not the host's", async () => {
+    // Host is Kiro (mock appName) but the project is a copilot install:
+    // core would refuse kiro-ide beside it, so reconfigure copilot.
+    existingPaths.add('/ws/.github/skills/aidlc/SKILL.md');
+    const seen: string[] = [];
+    shellRun = async (c) => { seen.push(c); return { stdout: 'done', stderr: '' }; };
+    const loader = new RuleLoader(makeContext());
+    await loader.configureWorkspaceForVariant(ws, getVariant('amadeus'));
+    expect(seen.some((c) => /config --harness copilot --yes$/.test(c))).toBe(true);
+    expect(seen.some((c) => /--harness kiro-ide/.test(c))).toBe(false);
+  });
+
+  it('a new project is configured with the host harness', async () => {
+    const seen: string[] = [];
+    shellRun = async (c) => { seen.push(c); return { stdout: 'done', stderr: '' }; };
+    const loader = new RuleLoader(makeContext());
+    await loader.configureWorkspaceForVariant(ws, getVariant('amadeus'));
+    expect(seen.some((c) => /config --harness kiro-ide --yes$/.test(c))).toBe(true);
+  });
+
   it('apply surfaces a conflict report without retrying or overwriting', async () => {
     const seen: string[] = [];
     shellRun = async (c) => { seen.push(c); throw new Error('1 conflict: file edited locally'); };
@@ -296,6 +333,20 @@ describe('restoreVariant', () => {
     const loader = new RuleLoader(makeContext());
     const variant = await loader.restoreVariant();
     expect(variant.id).toBe('aws');
+  });
+
+  it('does not take an AWS copilot project for Amadeus (core ships aidlc-utility.ts too)', async () => {
+    existingPaths.add('/ws/.github/skills/aidlc/SKILL.md');
+    existingPaths.add('/ws/.aidlc/tools/aidlc-utility.ts');
+    const loader = new RuleLoader(makeContext());
+    const variant = await loader.restoreVariant();
+    expect(variant.id).toBe('aws');
+  });
+
+  it('keeps the legacy .kiro/tools/aidlc-utility.ts heuristic', async () => {
+    existingPaths.add('/ws/.kiro/tools/aidlc-utility.ts');
+    const loader = new RuleLoader(makeContext());
+    expect((await loader.restoreVariant()).id).toBe('amadeus');
   });
 
   it('restores a persisted amadeus variant', async () => {

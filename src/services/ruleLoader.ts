@@ -105,6 +105,8 @@ export class RuleLoader {
     }
 
     // 3. File heuristic: the bun tool entry point marks an Amadeus/custom clone.
+    //    Kiro layout only: core ships aidlc-utility.ts with every harness, so
+    //    checking `.aidlc/` would flag every AWS copilot project.
     const workspaceFolder = vscode.workspace.workspaceFolders?.[0];
     if (workspaceFolder) {
       const bunToolUri = vscode.Uri.joinPath(
@@ -157,8 +159,9 @@ export class RuleLoader {
    * Install the AWS variant using its official native release installer.
    * Issues the upstream one-liner directly (no temp-file download/run dance):
    * Windows `irm <url> | iex`, Unix `curl -fsSL <url> | sh`. Then runs
-   * `aidlc config --harness <harness>` where the harness is chosen by the host
-   * IDE (kiro-ide in Kiro, copilot in VS Code). The installed runtime needs
+   * `aidlc config --harness <harness>` with the project's installed harness,
+   * or for a new project the host IDE's (kiro-ide in Kiro, copilot in VS
+   * Code); see resolveWorkspaceHarness. The installed runtime needs
    * neither git nor bun.
    */
   async installViaNativeInstaller(workspaceUri: vscode.Uri): Promise<void> {
@@ -182,9 +185,7 @@ export class RuleLoader {
       await Shell.run(installCmd, { timeout: 180000, cwd: workspaceUri.fsPath });
     }
 
-    // Configure the single harness that matches the host IDE, clamped to what
-    // this variant actually ships.
-    const { harness, fellBack } = resolveHarness(variant);
+    const { harness, fellBack } = await this.resolveWorkspaceHarness(workspaceUri, variant);
     if (fellBack) {
       this.outputChannel?.appendLine(
         `Note: ${variant.label} does not provide a harness for this IDE; installing "${harness}" instead.`
@@ -285,8 +286,9 @@ export class RuleLoader {
    * CLI-FIRST workspace configuration. When the `aidlc` CLI is already present
    * on the machine, configuring THIS project is just `aidlc config --harness
    * <h> --yes` — no clone, no dist-copy, no installer run. The harness is
-   * resolved from the given variant (host IDE clamped to what the variant
-   * ships), and the call reuses runAidlcConfig verbatim (absolute-path binary
+   * the project's installed one when the variant ships it, otherwise the host
+   * IDE's clamped to the variant (resolveWorkspaceHarness), and the call
+   * reuses runAidlcConfig verbatim (absolute-path binary
    * resolution + config-conflict handling).
    *
    * Used by both setup (CLI-present branch) and workspace update. Throws on
@@ -296,7 +298,7 @@ export class RuleLoader {
     workspaceUri: vscode.Uri,
     variant: AidlcVariant
   ): Promise<void> {
-    const { harness, fellBack } = resolveHarness(variant);
+    const { harness, fellBack } = await this.resolveWorkspaceHarness(workspaceUri, variant);
     if (fellBack) {
       this.outputChannel?.appendLine(
         `Note: ${variant.label} does not provide a harness for this IDE; configuring "${harness}" instead.`
@@ -307,6 +309,24 @@ export class RuleLoader {
     );
     await this.runAidlcConfig(workspaceUri, harness);
     // PATH for hook shells is handled after doctor (see fixHookShellPath).
+  }
+
+  /**
+   * The harness `aidlc config` should use for this workspace: the one the
+   * project is already installed with when this variant ships it (a project
+   * holds one harness: core refuses to add copilot beside kiro-ide, since both
+   * own AGENTS.md), otherwise the host IDE's harness clamped to the variant
+   * (resolveHarness).
+   */
+  async resolveWorkspaceHarness(
+    workspaceUri: vscode.Uri,
+    variant: AidlcVariant
+  ): Promise<{ harness: AidlcHarness; fellBack: boolean }> {
+    const installed = await detectInstalledHarness(workspaceUri);
+    if (installed && variant.supportedHarnesses.includes(installed)) {
+      return { harness: installed, fellBack: false };
+    }
+    return resolveHarness(variant);
   }
 
   /**
@@ -418,8 +438,8 @@ export class RuleLoader {
    * UPDATE WORKSPACE, step 2: `aidlc config --yes` (the project is already
    * configured, so no --harness is needed). Workflow records under aidlc/ are
    * kept and locally edited files are reported as conflicts, not overwritten.
-   * If the CLI rejects the bare form, retry with the harness the project is
-   * installed with (the host's resolved harness when none is detected).
+   * If the CLI rejects the bare form, retry with resolveWorkspaceHarness: the
+   * project's installed harness when the variant ships it, else the host's.
    */
   async applyWorkspaceUpdate(workspaceUri: vscode.Uri, variant: AidlcVariant): Promise<void> {
     this.outputChannel?.appendLine('Applying workspace update (aidlc config --yes)...');
@@ -434,7 +454,7 @@ export class RuleLoader {
           'Files you edited locally were left untouched. Review them, then run `aidlc config` again.'
         );
       }
-      const harness = (await detectInstalledHarness(workspaceUri)) ?? resolveHarness(variant).harness;
+      const { harness } = await this.resolveWorkspaceHarness(workspaceUri, variant);
       this.outputChannel?.appendLine(
         `aidlc config --yes was rejected (${msg}). Retrying with --harness ${harness}...`
       );

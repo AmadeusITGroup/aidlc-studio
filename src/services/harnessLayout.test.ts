@@ -144,7 +144,7 @@ describe('detectInstalledHarness', () => {
     expect(await detectInstalledHarness(ws)).toBe('kiro-ide');
   });
 
-  it("prefers the host IDE's harness when the project has both", async () => {
+  it("prefers the host IDE's harness when files of both layouts are present", async () => {
     const ws = project(['kiro', 'copilot']);
     Object.assign(host, HOSTS.insiders);
     expect(await detectInstalledHarness(ws)).toBe('copilot');

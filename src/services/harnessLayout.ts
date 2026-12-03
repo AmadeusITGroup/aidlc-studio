@@ -42,8 +42,9 @@ export function parseHarnessName(value: unknown): AidlcHarness | null {
 
 /**
  * Harnesses to probe for an existing install, the host IDE's own harness
- * first so a project carrying several installs resolves to the one this IDE
- * runs. Harnesses sharing a layout (kiro / kiro-ide) are probed once.
+ * first. `aidlc config` keeps one harness per project, but files left by a
+ * previous one (e.g. a hand-copied `.github/skills/`) must not hide the one
+ * this IDE runs. Harnesses sharing a layout (kiro / kiro-ide) are probed once.
  */
 export function harnessProbeOrder(host: AidlcHarness): AidlcHarness[] {
   const ordered: AidlcHarness[] = [

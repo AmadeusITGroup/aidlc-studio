@@ -275,4 +275,27 @@ describe('SetupCommand — existing install', () => {
     expect(logLines.some((l) => l.includes('harness "copilot"'))).toBe(true);
     expect(calls).not.toContain('configureWorkspaceForVariant');
   });
+
+  it('explains that reinstall keeps a harness other than this editor\'s', async () => {
+    cliPresent = true;
+    const cmd = new SetupCommand(
+      makeRuleLoader({ configured: true, installedHarness: 'kiro-ide' }),
+      makeOutputChannel(),
+      async () => undefined
+    );
+    await cmd.execute();
+    expect(warnings[0]).toContain('Reinstall keeps "kiro-ide"');
+    expect(warnings[0]).toContain('"copilot" cannot be added');
+  });
+
+  it('adds no switch note when the installed harness is this editor\'s', async () => {
+    cliPresent = true;
+    const cmd = new SetupCommand(
+      makeRuleLoader({ configured: true, installedHarness: 'copilot' }),
+      makeOutputChannel(),
+      async () => undefined
+    );
+    await cmd.execute();
+    expect(warnings[0]).not.toContain('cannot be added');
+  });
 });
