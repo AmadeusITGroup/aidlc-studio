@@ -18,7 +18,7 @@ It works with the open-source [AWS AI-DLC](https://github.com/awslabs/aidlc-work
 
 ## Important design principle
 
-AIDLC Studio is **read-only** over the AI-DLC framework. It reads the files the framework writes (`aidlc-state.md`, `runtime-graph.json`, `intents.json`, the audit trail, and artifacts) and visualizes them. It does not write to or modify framework state. Actions like approving a stage or switching an intent are delegated to the framework's own CLI (`/aidlc` / `bun .kiro/tools/*.ts`) or guided back into Kiro chat.
+AIDLC Studio is **read-only** over the AI-DLC framework. It reads the files the framework writes (`aidlc-state.md`, `runtime-graph.json`, `intents.json`, the audit trail, and artifacts) and visualizes them. It does not write to or modify framework state. Actions like approving a stage or switching an intent are delegated to the framework's own CLI (`/aidlc` / `bun <.kiro or .aidlc>/tools/*.ts`) or guided back into the AI chat.
 
 ## Getting started
 
@@ -53,7 +53,7 @@ Then press `F5` to launch the Extension Development Host.
 2. In the **System** panel, click **Setup**
 3. Choose a variant (AWS open source is the default)
 4. The extension installs the framework and runs `/aidlc --doctor`
-5. Type `/aidlc` in Kiro chat to start a workflow
+5. Type `/aidlc` in the AI chat to start a workflow
 
 ## Sidebar views
 

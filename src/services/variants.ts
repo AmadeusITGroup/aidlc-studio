@@ -169,16 +169,21 @@ export function getDefaultVariant(): AidlcVariant {
 
 /**
  * The harness that matches the host IDE this extension is running in:
- * Kiro IDE -> "kiro-ide", VS Code (and any other host) -> "copilot".
+ * Kiro IDE -> "kiro-ide", VS Code (stable, Insiders, OSS builds) and any
+ * other host -> "copilot".
  *
  * NOTE: this is the one place the extension intentionally inspects the host
  * IDE. It is a functional requirement (the correct harness runtime differs by
  * IDE), not cosmetic branding — no user-facing text names the IDE.
  */
-export function detectHostHarness(appName: string = vscode.env.appName): AidlcHarness {
-  // vscode.env.appName is "Kiro" in Kiro IDE and "Visual Studio Code"
-  // (or "Visual Studio Code - Insiders") in VS Code.
-  return /kiro/i.test(appName) ? 'kiro-ide' : 'copilot';
+export function detectHostHarness(
+  appName: string = vscode.env.appName,
+  uriScheme: string = vscode.env.uriScheme
+): AidlcHarness {
+  // Kiro: appName "Kiro", uriScheme "kiro". VS Code: appName "Visual Studio
+  // Code" / "Visual Studio Code - Insiders", uriScheme "vscode" /
+  // "vscode-insiders". Either signal naming Kiro is enough.
+  return /kiro/i.test(appName ?? '') || /kiro/i.test(uriScheme ?? '') ? 'kiro-ide' : 'copilot';
 }
 
 /**
@@ -193,9 +198,10 @@ export function detectHostHarness(appName: string = vscode.env.appName): AidlcHa
  */
 export function resolveHarness(
   variant: AidlcVariant,
-  appName: string = vscode.env.appName
+  appName: string = vscode.env.appName,
+  uriScheme: string = vscode.env.uriScheme
 ): { harness: AidlcHarness; fellBack: boolean } {
-  const host = detectHostHarness(appName);
+  const host = detectHostHarness(appName, uriScheme);
   if (variant.supportedHarnesses.includes(host)) {
     return { harness: host, fellBack: false };
   }

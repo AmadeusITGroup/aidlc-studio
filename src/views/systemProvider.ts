@@ -4,6 +4,7 @@ import { RuleLoader } from '../services/ruleLoader';
 import { BunInstaller } from '../services/bunInstaller';
 import { GitInstaller } from '../services/gitInstaller';
 import { readRepoAidlcVersion } from '../services/repoVersionReader';
+import type { AidlcHarness } from '../services/variants';
 
 /**
  * System view — shows setup/health/bun/version status.
@@ -18,6 +19,7 @@ export class SystemProvider implements vscode.TreeDataProvider<SystemItem> {
   readonly onDidChangeTreeData = this._onDidChangeTreeData.event;
 
   private setupConfigured: boolean | null = null;
+  private installedHarness: AidlcHarness | null = null;
   private bunInstalled: boolean | null = null;
   private bunVersion: string | null = null;
   private gitInstalled: boolean | null = null;
@@ -47,6 +49,7 @@ export class SystemProvider implements vscode.TreeDataProvider<SystemItem> {
     // immediately instead of sitting on "Checking..." while version lookups
     // (curl / git ls-remote) run in the background.
     this.setupConfigured = await this.ruleLoader.isWorkspaceConfigured();
+    this.installedHarness = this.setupConfigured ? await this.ruleLoader.installedHarness() : null;
 
     const bunCheck = await this.bunInstaller.check();
     this.bunInstalled = bunCheck.installed;
@@ -161,12 +164,14 @@ export class SystemProvider implements vscode.TreeDataProvider<SystemItem> {
     if (this.setupConfigured) {
       const item = new SystemItem(
         'Setup',
-        'Installed',
+        this.installedHarness ? `Installed (${this.installedHarness})` : 'Installed',
         new vscode.ThemeIcon('pass-filled', new vscode.ThemeColor('testing.iconPassed')),
         'system-setup-ok'
       );
       item.tooltip = new vscode.MarkdownString(
-        '**AIDLC is installed.**\n\nThe framework (skills, tools, hooks, agents) is present in this workspace.\n\n`/aidlc` is available in Kiro chat.\n\n*Click to reinstall.*'
+        '**AIDLC is installed.**\n\nThe framework (skills, tools, hooks, agents) is present in this workspace' +
+        (this.installedHarness ? ` for the \`${this.installedHarness}\` harness` : '') +
+        '.\n\n`/aidlc` is available in the AI chat.\n\n*Click to reinstall.*'
       );
       item.command = { command: 'amadeus-aidlc.setup', title: 'Reinstall AIDLC' };
       return item;
@@ -180,7 +185,7 @@ export class SystemProvider implements vscode.TreeDataProvider<SystemItem> {
       'system-setup-missing'
     );
     item.tooltip = new vscode.MarkdownString(
-      '**AIDLC is not installed.**\n\nClick to install the AI-DLC framework:\n- Pick a variant (AWS open source by default)\n- Installs the framework into `.kiro/` and `aidlc/`\n- Runs `/aidlc --doctor` to verify\n\n*Click to start initial setup.*'
+      '**AIDLC is not installed.**\n\nClick to install the AI-DLC framework:\n- Pick a variant (AWS open source by default)\n- Installs the framework into `aidlc/` and the AI tool folder (`.kiro/`, or `.github/` and `.aidlc/` for copilot)\n- Runs `/aidlc --doctor` to verify\n\n*Click to start initial setup.*'
     );
     item.command = { command: 'amadeus-aidlc.setup', title: 'Set Up AIDLC' };
     return item;

@@ -11,7 +11,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Detect an existing AI-DLC install made with the copilot (VS Code) harness
   (`.github/skills/aidlc/` + `.aidlc/`), not only Kiro's `.kiro/` layout, so
-  setup, update, doctor, version and graph views recognize it (#19).
+  setup, update, doctor, version and graph views recognize it (#19). The exact
+  harness is read from the project's `tools/data/harness.json` (which also
+  tells Kiro CLI from Kiro IDE), shown in the System view and the setup
+  prompt, and reused when a workspace update must name a harness.
+- VS Code Insiders and OSS builds are recognized as copilot hosts; Kiro is
+  detected from `uriScheme` as well as `appName`.
+- User-facing text no longer says "Kiro chat" in VS Code.
 
 ### Changed
 

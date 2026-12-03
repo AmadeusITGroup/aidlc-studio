@@ -30,8 +30,14 @@ export class SetupCommand {
       // Check if already configured
       const isConfigured = await this.ruleLoader.isWorkspaceConfigured();
       if (isConfigured) {
+        const installed = await this.ruleLoader.installedHarness();
+        if (installed) {
+          this.outputChannel.appendLine(`Existing AIDLC install detected (harness "${installed}").`);
+        }
         const choice = await vscode.window.showWarningMessage(
-          'AIDLC is already installed in this workspace. What would you like to do?',
+          installed
+            ? `AIDLC is already installed in this workspace (harness "${installed}"). What would you like to do?`
+            : 'AIDLC is already installed in this workspace. What would you like to do?',
           'Reinstall (overwrite)',
           'Run Doctor Only',
           'Cancel'

@@ -1,7 +1,7 @@
 import * as vscode from 'vscode';
 import * as path from 'path';
 import { Shell } from './shell';
-import { AidlcVariant, getDefaultVariant, getVariant, resolveHarness } from './variants';
+import { AidlcHarness, AidlcVariant, getDefaultVariant, getVariant, resolveHarness } from './variants';
 import {
   aidlcBinaryCandidates,
   amadeusInstallNextSteps,
@@ -12,7 +12,7 @@ import {
   reportsConfigConflict,
 } from './installCommands';
 import { readAidlcInstall } from './aidlcInstallReader';
-import { isAidlcInstalledInWorkspace } from './harnessLayout';
+import { detectInstalledHarness, isAidlcInstalledInWorkspace } from './harnessLayout';
 import { classifyVariant } from './variantDetector';
 import {
   applyPathExport,
@@ -418,7 +418,8 @@ export class RuleLoader {
    * UPDATE WORKSPACE, step 2: `aidlc config --yes` (the project is already
    * configured, so no --harness is needed). Workflow records under aidlc/ are
    * kept and locally edited files are reported as conflicts, not overwritten.
-   * If the CLI rejects the bare form, fall back to the resolved harness.
+   * If the CLI rejects the bare form, retry with the harness the project is
+   * installed with (the host's resolved harness when none is detected).
    */
   async applyWorkspaceUpdate(workspaceUri: vscode.Uri, variant: AidlcVariant): Promise<void> {
     this.outputChannel?.appendLine('Applying workspace update (aidlc config --yes)...');
@@ -433,7 +434,7 @@ export class RuleLoader {
           'Files you edited locally were left untouched. Review them, then run `aidlc config` again.'
         );
       }
-      const { harness } = resolveHarness(variant);
+      const harness = (await detectInstalledHarness(workspaceUri)) ?? resolveHarness(variant).harness;
       this.outputChannel?.appendLine(
         `aidlc config --yes was rejected (${msg}). Retrying with --harness ${harness}...`
       );
@@ -498,6 +499,15 @@ export class RuleLoader {
       return false;
     }
     return isAidlcInstalledInWorkspace(workspaceFolder.uri);
+  }
+
+  /**
+   * The harness AI-DLC is installed with in this workspace (from the project's
+   * `harness.json`, else its layout), or null when it is not installed.
+   */
+  async installedHarness(): Promise<AidlcHarness | null> {
+    const workspaceFolder = vscode.workspace.workspaceFolders?.[0];
+    return workspaceFolder ? detectInstalledHarness(workspaceFolder.uri) : null;
   }
 
   /**

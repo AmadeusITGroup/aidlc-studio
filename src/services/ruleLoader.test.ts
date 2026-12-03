@@ -115,6 +115,13 @@ describe('isWorkspaceConfigured', () => {
     expect(await loader.isWorkspaceConfigured()).toBe(true);
   });
 
+  it('installedHarness tells Kiro CLI from Kiro IDE through harness.json', async () => {
+    existingPaths.add('/ws/.kiro/skills/aidlc/SKILL.md');
+    diskFiles.set('/ws/.kiro/tools/data/harness.json', JSON.stringify({ name: 'kiro' }));
+    const loader = new RuleLoader(makeContext());
+    expect(await loader.installedHarness()).toBe('kiro');
+  });
+
   it('returns FALSE when only a global binary exists but the workspace is empty', async () => {
     // Workspace-scoped: a machine-wide `aidlc` CLI must NOT make an empty
     // project report "configured" (that falsely showed Setup as Installed in
@@ -240,6 +247,22 @@ describe('workspace update (README: aidlc config --dry-run, then aidlc config)',
     const loader = new RuleLoader(makeContext());
     await loader.applyWorkspaceUpdate(ws, getVariant('amadeus'));
     expect(seen.some((c) => /config --harness (kiro-ide|copilot) --yes$/.test(c))).toBe(true);
+  });
+
+  it("apply retries with the project's installed harness, not the host's", async () => {
+    // Host is Kiro (mock appName), but the project was configured for copilot.
+    existingPaths.add('/ws/.github/skills/aidlc/SKILL.md');
+    diskFiles.set('/ws/.aidlc/tools/data/harness.json', JSON.stringify({ name: 'copilot' }));
+    const seen: string[] = [];
+    shellRun = async (c) => {
+      seen.push(c);
+      if (/config --yes$/.test(c)) { throw new Error('missing required option --harness'); }
+      return { stdout: 'done', stderr: '' };
+    };
+    const loader = new RuleLoader(makeContext());
+    await loader.applyWorkspaceUpdate(ws, getVariant('amadeus'));
+    expect(seen.some((c) => /config --harness copilot --yes$/.test(c))).toBe(true);
+    expect(seen.some((c) => /--harness kiro-ide/.test(c))).toBe(false);
   });
 
   it('apply surfaces a conflict report without retrying or overwriting', async () => {

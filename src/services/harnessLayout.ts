@@ -27,6 +27,20 @@ export const HARNESS_LAYOUTS: Record<AidlcHarness, HarnessLayout> = {
 export const WORKSPACE_MEMORY_DIR = 'aidlc/spaces/default/memory';
 
 /**
+ * Engine-dir-relative descriptor `aidlc config` writes for the harness it
+ * projected (core 2.10.0+). Its `name` is the harness, the only signal that
+ * tells Kiro IDE and Kiro CLI apart since both use `.kiro/`.
+ */
+export const HARNESS_DESCRIPTOR_RELPATH = 'tools/data/harness.json';
+
+/** Narrow an untrusted value to a harness Studio supports, else null. */
+export function parseHarnessName(value: unknown): AidlcHarness | null {
+  return typeof value === 'string' && Object.prototype.hasOwnProperty.call(HARNESS_LAYOUTS, value)
+    ? (value as AidlcHarness)
+    : null;
+}
+
+/**
  * Harnesses to probe for an existing install, the host IDE's own harness
  * first so a project carrying several installs resolves to the one this IDE
  * runs. Harnesses sharing a layout (kiro / kiro-ide) are probed once.
@@ -45,9 +59,13 @@ export function harnessProbeOrder(host: AidlcHarness): AidlcHarness[] {
   });
 }
 
+function uriOf(workspaceUri: vscode.Uri, relPath: string): vscode.Uri {
+  return vscode.Uri.joinPath(workspaceUri, ...relPath.split('/'));
+}
+
 async function exists(workspaceUri: vscode.Uri, relPath: string): Promise<boolean> {
   try {
-    await vscode.workspace.fs.stat(vscode.Uri.joinPath(workspaceUri, ...relPath.split('/')));
+    await vscode.workspace.fs.stat(uriOf(workspaceUri, relPath));
     return true;
   } catch {
     return false;
@@ -55,17 +73,42 @@ async function exists(workspaceUri: vscode.Uri, relPath: string): Promise<boolea
 }
 
 /**
- * The harness AI-DLC is installed with in this workspace, detected from the
- * `/aidlc` skill on disk, or null when none is installed. Never throws.
+ * The harness named by `<engineDir>/tools/data/harness.json`, or null when the
+ * file is absent, unreadable, or names a harness Studio does not support.
+ * Read as data only. Never throws.
+ */
+export async function readDeclaredHarness(
+  workspaceUri: vscode.Uri,
+  engineDir: string
+): Promise<AidlcHarness | null> {
+  try {
+    const bytes = await vscode.workspace.fs.readFile(
+      uriOf(workspaceUri, `${engineDir}/${HARNESS_DESCRIPTOR_RELPATH}`)
+    );
+    return parseHarnessName((JSON.parse(Buffer.from(bytes).toString('utf-8')) as { name?: unknown }).name);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The harness AI-DLC is installed with in this workspace, or null when none
+ * is. An install is recognised by its `/aidlc` skill; its exact harness comes
+ * from the project's own `harness.json` when that agrees with the layout
+ * found, otherwise from the layout itself. Never throws.
  */
 export async function detectInstalledHarness(
   workspaceUri: vscode.Uri,
   host: AidlcHarness = detectHostHarness()
 ): Promise<AidlcHarness | null> {
   for (const harness of harnessProbeOrder(host)) {
-    if (await exists(workspaceUri, HARNESS_LAYOUTS[harness].skillPath)) {
-      return harness;
+    const layout = HARNESS_LAYOUTS[harness];
+    if (!(await exists(workspaceUri, layout.skillPath))) { continue; }
+    const declared = await readDeclaredHarness(workspaceUri, layout.engineDir);
+    if (declared && HARNESS_LAYOUTS[declared].skillPath === layout.skillPath) {
+      return declared;
     }
+    return harness;
   }
   return null;
 }
