@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Detect an existing AI-DLC install made with the copilot (VS Code) harness
+  (`.github/skills/aidlc/` + `.aidlc/`), not only Kiro's `.kiro/` layout, so
+  setup, update, doctor, version and graph views recognize it (#19).
+
 ### Changed
 
 - Open-source readiness: rewrote `README.md`, added `CODE_OF_CONDUCT.md`,

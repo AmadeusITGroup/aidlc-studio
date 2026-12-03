@@ -108,6 +108,13 @@ describe('isWorkspaceConfigured', () => {
     expect(await loader.isWorkspaceConfigured()).toBe(true);
   });
 
+  it('returns true for a copilot install (.github/skills + .aidlc engine)', async () => {
+    existingPaths.add('/ws/.github/skills/aidlc/SKILL.md');
+    existingPaths.add('/ws/aidlc/spaces/default/memory');
+    const loader = new RuleLoader(makeContext());
+    expect(await loader.isWorkspaceConfigured()).toBe(true);
+  });
+
   it('returns FALSE when only a global binary exists but the workspace is empty', async () => {
     // Workspace-scoped: a machine-wide `aidlc` CLI must NOT make an empty
     // project report "configured" (that falsely showed Setup as Installed in

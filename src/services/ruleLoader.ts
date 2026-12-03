@@ -12,6 +12,7 @@ import {
   reportsConfigConflict,
 } from './installCommands';
 import { readAidlcInstall } from './aidlcInstallReader';
+import { isAidlcInstalledInWorkspace } from './harnessLayout';
 import { classifyVariant } from './variantDetector';
 import {
   applyPathExport,
@@ -485,29 +486,18 @@ export class RuleLoader {
    * OR it in here.
    *
    * Configured == the framework files a real install writes into the project:
-   * the `/aidlc` skill plus the workspace shell memory dir. Both are produced
-   * by every supported install path (native `aidlc config`, the Amadeus CLI
-   * path, and the custom clone-copy), so requiring both is a reliable signal.
+   * the `/aidlc` skill of any supported harness (`.kiro/` for Kiro,
+   * `.github/skills/` for copilot) plus the workspace shell memory dir. Both
+   * are produced by every supported install path (native `aidlc config`, the
+   * Amadeus CLI path, and the custom clone-copy), so requiring both is a
+   * reliable signal.
    */
   async isWorkspaceConfigured(): Promise<boolean> {
     const workspaceFolder = vscode.workspace.workspaceFolders?.[0];
     if (!workspaceFolder) {
       return false;
     }
-
-    const skillUri = vscode.Uri.joinPath(
-      workspaceFolder.uri, '.kiro', 'skills', 'aidlc', 'SKILL.md'
-    );
-    const shellUri = vscode.Uri.joinPath(
-      workspaceFolder.uri, 'aidlc', 'spaces', 'default', 'memory'
-    );
-    try {
-      await vscode.workspace.fs.stat(skillUri);
-      await vscode.workspace.fs.stat(shellUri);
-      return true;
-    } catch {
-      return false;
-    }
+    return isAidlcInstalledInWorkspace(workspaceFolder.uri);
   }
 
   /**

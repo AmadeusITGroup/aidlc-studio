@@ -5,6 +5,7 @@ import { aidlcBinaryCandidates, amadeusManualInstallHint } from './installComman
 import { readAidlcInstall } from './aidlcInstallReader';
 import { detectCliPresence } from './cliPresence';
 import { readRepoAidlcVersion } from './repoVersionReader';
+import { isAidlcInstalledInWorkspace } from './harnessLayout';
 import { RuleLoader } from './ruleLoader';
 
 export interface VersionInfo {
@@ -284,7 +285,7 @@ export class UpdateChecker {
   async checkWorkspaceState(): Promise<WorkspaceUpdateState> {
     const workspaceUri = vscode.workspace.workspaceFolders?.[0]?.uri;
 
-    const configured = workspaceUri ? await this.isWorkspaceConfigured(workspaceUri) : false;
+    const configured = workspaceUri ? await isAidlcInstalledInWorkspace(workspaceUri) : false;
     const workspaceVersion = workspaceUri ? await readRepoAidlcVersion(workspaceUri) : null;
 
     const presence = await detectCliPresence().catch(() => null);
@@ -303,24 +304,6 @@ export class UpdateChecker {
     );
 
     return { configured, cliPresent, workspaceVersion, cliVersion, versionDiffers, refreshApplicable };
-  }
-
-  /**
-   * Workspace-configured probe used by checkWorkspaceState. Mirrors
-   * RuleLoader.isWorkspaceConfigured (the `/aidlc` skill + the workspace shell
-   * memory dir) so the version surface can answer "is this project set up?"
-   * without needing a RuleLoader for the read-only check. Never throws.
-   */
-  private async isWorkspaceConfigured(workspaceUri: vscode.Uri): Promise<boolean> {
-    const skillUri = vscode.Uri.joinPath(workspaceUri, '.kiro', 'skills', 'aidlc', 'SKILL.md');
-    const shellUri = vscode.Uri.joinPath(workspaceUri, 'aidlc', 'spaces', 'default', 'memory');
-    try {
-      await vscode.workspace.fs.stat(skillUri);
-      await vscode.workspace.fs.stat(shellUri);
-      return true;
-    } catch {
-      return false;
-    }
   }
 
   /**

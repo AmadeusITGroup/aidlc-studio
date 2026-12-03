@@ -69,17 +69,17 @@ export class SetupCommand {
       this.outputChannel.appendLine('');
       this.outputChannel.appendLine('Next steps:');
       this.outputChannel.appendLine('  0. Start a NEW chat session so the agent picks up the new files');
-      this.outputChannel.appendLine('  1. In Kiro chat, type: /aidlc --doctor   (verify setup)');
+      this.outputChannel.appendLine('  1. In the AI chat, type: /aidlc --doctor   (verify setup)');
       this.outputChannel.appendLine('  2. Then type: /aidlc <description>       (start a workflow)');
       this.outputChannel.appendLine('');
 
       vscode.window.showInformationMessage(
-        'AIDLC installed. Start a new chat session, then type "/aidlc --doctor" in Kiro chat to verify, then "/aidlc [description]" to start.',
+        'AIDLC installed. Start a new chat session, then type "/aidlc --doctor" in the AI chat to verify, then "/aidlc [description]" to start.',
         'Copy /aidlc --doctor'
       ).then((action) => {
         if (action === 'Copy /aidlc --doctor') {
           vscode.env.clipboard.writeText('/aidlc --doctor');
-          vscode.window.showInformationMessage('Copied to clipboard. Paste in Kiro chat.');
+          vscode.window.showInformationMessage('Copied to clipboard. Paste in the AI chat.');
         }
       });
 
