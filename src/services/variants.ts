@@ -32,7 +32,7 @@ export type InstallMethod =
  * Which doctor command verifies this variant's install, per each variant's
  * official README:
  * - 'native': `aidlc doctor` (AWS native binary install).
- * - 'bun-tool': `bun .kiro/tools/aidlc-utility.ts doctor` (Amadeus / custom
+ * - 'bun-tool': `bun <engine dir>/tools/aidlc-utility.ts doctor` (Amadeus / custom
  *   clone layouts, which ship the Bun tool and have no `aidlc` binary).
  * Derived from the variant directly so it stays correct independent of
  * installMethod.

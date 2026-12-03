@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -43,8 +43,8 @@ vi.mock('child_process', async (importOriginal) => ({
 
 import type * as vscodeTypes from 'vscode';
 import {
+  detectInstall,
   detectInstalledHarness,
-  harnessProbeOrder,
   isAidlcInstalledInWorkspace,
   parseHarnessName,
   resolveEngineDir,
@@ -62,10 +62,10 @@ const HOSTS = {
 } as const;
 
 // The files `aidlc config --harness <h>` (core 2.10.0) writes that Studio reads.
-const LAYOUT: Record<AidlcHarness, { engine: string; skill: string }> = {
-  copilot: { engine: '.aidlc', skill: '.github/skills/aidlc/SKILL.md' },
-  'kiro-ide': { engine: '.kiro', skill: '.kiro/skills/aidlc/SKILL.md' },
-  kiro: { engine: '.kiro', skill: '.kiro/skills/aidlc/SKILL.md' },
+const LAYOUT: Record<AidlcHarness, { engine: string; skill: string; product: string }> = {
+  copilot: { engine: '.aidlc', skill: '.github/skills/aidlc/SKILL.md', product: 'GitHub Copilot' },
+  'kiro-ide': { engine: '.kiro', skill: '.kiro/skills/aidlc/SKILL.md', product: 'Kiro IDE' },
+  kiro: { engine: '.kiro', skill: '.kiro/skills/aidlc/SKILL.md', product: 'Kiro CLI' },
 };
 
 const roots: string[] = [];
@@ -76,22 +76,33 @@ function write(root: string, rel: string, content: string): void {
   writeFileSync(p, content);
 }
 
-/** A temp project shaped like `aidlc config --harness <h>` output. */
+/** Real shapes: aidlc-stamp.json and harness.json as core 2.10.0 writes them. */
+const realStamp = (h: AidlcHarness) =>
+  JSON.stringify({ schemaVersion: 1, distribution: h, harnessDir: LAYOUT[h].engine, frameworkVersion: '2.10.0' });
+const realDescriptor = (h: AidlcHarness) =>
+  JSON.stringify({ schemaVersion: 1, distribution: h, name: h, productName: LAYOUT[h].product, harnessDir: LAYOUT[h].engine, rulesSubdir: 'rules' });
+
+/**
+ * A temp project shaped like `aidlc config --harness <h>` output. `stamp` /
+ * `descriptor` override the metadata files (null = omit).
+ */
 function project(
   harnesses: AidlcHarness[],
-  opts: { descriptor?: string | null; memory?: boolean } = {}
+  opts: { stamp?: string | null; descriptor?: string | null; memory?: boolean; skill?: boolean } = {}
 ): vscodeTypes.Uri {
   const root = mkdtempSync(join(tmpdir(), 'aidlc-studio-'));
   roots.push(root);
   for (const h of harnesses) {
     const { engine, skill } = LAYOUT[h];
-    write(root, skill, '# aidlc\n');
+    if (opts.skill !== false) { write(root, skill, '# aidlc\n'); }
     write(root, `${engine}/tools/aidlc-version.ts`, `export const AIDLC_VERSION = "2.10.0-${h}";\n`);
     write(root, `${engine}/tools/aidlc-utility.ts`, '');
     write(root, `${engine}/tools/data/stage-graph.json`, JSON.stringify([
       { slug: `${h}-stage`, number: '1.1', name: 'Stage', phase: 'inception', lead_agent: 'a' },
     ]));
-    const descriptor = opts.descriptor === undefined ? JSON.stringify({ schemaVersion: 1, name: h }) : opts.descriptor;
+    const stamp = opts.stamp === undefined ? realStamp(h) : opts.stamp;
+    if (stamp !== null) { write(root, `${engine}/tools/data/aidlc-stamp.json`, stamp); }
+    const descriptor = opts.descriptor === undefined ? realDescriptor(h) : opts.descriptor;
     if (descriptor !== null) { write(root, `${engine}/tools/data/harness.json`, descriptor); }
   }
   if (opts.memory !== false) { mkdirSync(join(root, 'aidlc', 'spaces', 'default', 'memory'), { recursive: true }); }
@@ -107,13 +118,6 @@ afterEach(() => {
   for (const r of roots.splice(0)) { rmSync(r, { recursive: true, force: true }); }
 });
 
-describe('harnessProbeOrder', () => {
-  it('probes the host harness first and the shared .kiro layout once', () => {
-    expect(harnessProbeOrder('copilot')).toEqual(['copilot', 'kiro-ide']);
-    expect(harnessProbeOrder('kiro-ide')).toEqual(['kiro-ide', 'copilot']);
-  });
-});
-
 describe('parseHarnessName', () => {
   it('accepts only harnesses Studio supports', () => {
     expect(parseHarnessName('copilot')).toBe('copilot');
@@ -125,7 +129,7 @@ describe('parseHarnessName', () => {
 });
 
 describe('detectInstalledHarness', () => {
-  it.each(['copilot', 'kiro-ide', 'kiro'] as const)('detects a %s project from its harness.json', async (h) => {
+  it.each(['copilot', 'kiro-ide', 'kiro'] as const)('detects a %s project from its metadata', async (h) => {
     expect(await detectInstalledHarness(project([h]))).toBe(h);
   });
 
@@ -134,17 +138,56 @@ describe('detectInstalledHarness', () => {
     expect(await detectInstalledHarness(project(['copilot']))).toBe('copilot');
   });
 
-  it('falls back to the layout when harness.json is missing or unreadable', async () => {
-    expect(await detectInstalledHarness(project(['copilot'], { descriptor: null }))).toBe('copilot');
-    expect(await detectInstalledHarness(project(['kiro'], { descriptor: '{not json' }))).toBe('kiro-ide');
+  it('the stamp wins over harness.json, as in core', async () => {
+    // Stamp says kiro, harness.json says kiro-ide: core trusts the stamp.
+    const ws = project(['kiro'], { descriptor: realDescriptor('kiro-ide') });
+    expect(await detectInstalledHarness(ws)).toBe('kiro');
   });
 
-  it('ignores a harness.json naming a harness of another layout', async () => {
-    const ws = project(['kiro-ide'], { descriptor: JSON.stringify({ name: 'copilot' }) });
+  it('reads harness.json `distribution` when there is no stamp', async () => {
+    const ws = project(['kiro'], { stamp: null, descriptor: JSON.stringify({ schemaVersion: 1, distribution: 'kiro', harnessDir: '.kiro' }) });
+    expect(await detectInstalledHarness(ws)).toBe('kiro');
+  });
+
+  it('a broken stamp does not fall back to harness.json (core rule); the skill layout decides', async () => {
+    Object.assign(host, HOSTS.kiro);
+    expect(await detectInstalledHarness(project(['kiro'], { stamp: '{not json' }))).toBe('kiro-ide');
+    expect(await detectInstalledHarness(project(['kiro'], { stamp: '{not json', skill: false }))).toBeNull();
+  });
+
+  it('rejects metadata whose harnessDir is not its folder', async () => {
+    const bad = JSON.stringify({ schemaVersion: 1, distribution: 'copilot', harnessDir: '.kiro', frameworkVersion: '2.10.0' });
+    expect(await detectInstalledHarness(project(['copilot'], { stamp: bad, skill: false }))).toBeNull();
+  });
+
+  it('rejects a stamp without a release frameworkVersion', async () => {
+    const bad = JSON.stringify({ schemaVersion: 1, distribution: 'copilot', harnessDir: '.aidlc', frameworkVersion: 'latest' });
+    expect(await detectInstalledHarness(project(['copilot'], { stamp: bad, skill: false }))).toBeNull();
+  });
+
+  it('ignores an opencode install, which shares .aidlc with copilot', async () => {
+    const opencode = JSON.stringify({ schemaVersion: 1, distribution: 'opencode', harnessDir: '.aidlc', frameworkVersion: '2.10.0' });
+    expect(await detectInstalledHarness(project(['copilot'], { stamp: opencode, descriptor: null, skill: false }))).toBeNull();
+  });
+
+  it('a legacy harness.json (no schemaVersion) proves the layout; the host picks within it', async () => {
+    const legacy = JSON.stringify({ harnessDir: '.kiro', rulesSubdir: 'rules' });
+    const ws = project(['kiro-ide'], { stamp: null, descriptor: legacy });
+    Object.assign(host, HOSTS.kiro);
     expect(await detectInstalledHarness(ws)).toBe('kiro-ide');
   });
 
-  it("prefers the host IDE's harness when files of both layouts are present", async () => {
+  it('falls back to the skill layout for a project without metadata', async () => {
+    expect(await detectInstalledHarness(project(['copilot'], { stamp: null, descriptor: null }))).toBe('copilot');
+  });
+
+  it('reports the engine dir, product name and framework version', async () => {
+    expect(await detectInstall(project(['copilot']))).toEqual({
+      harness: 'copilot', engineDir: '.aidlc', productName: 'GitHub Copilot', frameworkVersion: '2.10.0',
+    });
+  });
+
+  it("prefers the host IDE's harness when both engine dirs carry metadata", async () => {
     const ws = project(['kiro', 'copilot']);
     Object.assign(host, HOSTS.insiders);
     expect(await detectInstalledHarness(ws)).toBe('copilot');
@@ -209,6 +252,37 @@ describe('readers follow the installed harness', () => {
     expect(result.passed).toBe(true);
     expect(execCalls).toHaveLength(1);
     expect(execCalls[0]).toContain(join(ws.fsPath, '.aidlc', 'tools', 'aidlc-utility.ts'));
+  });
+});
+
+describe('no hardcoded .kiro paths outside harnessLayout.ts', () => {
+  // Every engine-dir path must come from harnessLayout (detectInstall /
+  // resolveEngineDir). Remaining literals are Kiro-only on purpose.
+  const ALLOWED: Record<string, number> = {
+    'services/harnessLayout.ts': 5, // the layout table and core's engine-dir precedence
+    'services/ruleLoader.ts': 3, // legacy aidlc-utility.ts heuristic + legacy dist/.kiro copy (Kiro-only)
+    'commands/openReference.ts': 1, // Kiro steering file (no copilot equivalent)
+    'views/systemProvider.ts': 1, // setup tooltip text naming both layouts
+  };
+
+  function sources(dir: string): string[] {
+    return readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
+      e.isDirectory() ? sources(join(dir, e.name))
+        : e.name.endsWith('.ts') && !e.name.endsWith('.test.ts') ? [join(dir, e.name)] : []
+    );
+  }
+
+  it("only the allowed files use a '.kiro' path literal", () => {
+    const srcDir = join(__dirname, '..');
+    const found: Record<string, number> = {};
+    for (const file of sources(srcDir)) {
+      const code = readFileSync(file, 'utf-8')
+        .replace(/\/\*[\s\S]*?\*\//g, '')
+        .replace(/^\s*\/\/.*$/gm, '');
+      const n = (code.match(/['"`]\.kiro(?:\/[^'"`]*)?['"`]/g) ?? []).length;
+      if (n > 0) { found[file.slice(srcDir.length + 1).split('\\').join('/')] = n; }
+    }
+    expect(found).toEqual(ALLOWED);
   });
 });
 

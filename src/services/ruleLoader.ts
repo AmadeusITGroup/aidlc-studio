@@ -12,7 +12,7 @@ import {
   reportsConfigConflict,
 } from './installCommands';
 import { readAidlcInstall } from './aidlcInstallReader';
-import { detectInstalledHarness, isAidlcInstalledInWorkspace } from './harnessLayout';
+import { detectInstalledHarness, detectWorkspaceInstall, WorkspaceInstall } from './harnessLayout';
 import { classifyVariant } from './variantDetector';
 import {
   applyPathExport,
@@ -506,28 +506,25 @@ export class RuleLoader {
    * "Installed CLI" row (see UpdateChecker / aidlcInstallReader), so we do NOT
    * OR it in here.
    *
-   * Configured == the framework files a real install writes into the project:
-   * the `/aidlc` skill of any supported harness (`.kiro/` for Kiro,
-   * `.github/skills/` for copilot) plus the workspace shell memory dir. Both
-   * are produced by every supported install path (native `aidlc config`, the
-   * Amadeus CLI path, and the custom clone-copy), so requiring both is a
-   * reliable signal.
+   * Configured == an AI-DLC install identified the way core identifies it
+   * (the engine dir's `aidlc-stamp.json` / `harness.json`, see harnessLayout)
+   * plus the workspace shell memory dir. Every supported install path writes
+   * both, so requiring both is a reliable signal.
    */
   async isWorkspaceConfigured(): Promise<boolean> {
-    const workspaceFolder = vscode.workspace.workspaceFolders?.[0];
-    if (!workspaceFolder) {
-      return false;
-    }
-    return isAidlcInstalledInWorkspace(workspaceFolder.uri);
+    return (await this.workspaceInstall()).configured;
   }
 
   /**
-   * The harness AI-DLC is installed with in this workspace (from the project's
-   * `harness.json`, else its layout), or null when it is not installed.
+   * The AI-DLC install in this workspace (harness, engine dir, product name),
+   * found the way core finds it (see harnessLayout), plus whether the project
+   * is configured. One detection for callers that need both.
    */
-  async installedHarness(): Promise<AidlcHarness | null> {
+  async workspaceInstall(): Promise<WorkspaceInstall> {
     const workspaceFolder = vscode.workspace.workspaceFolders?.[0];
-    return workspaceFolder ? detectInstalledHarness(workspaceFolder.uri) : null;
+    return workspaceFolder
+      ? detectWorkspaceInstall(workspaceFolder.uri)
+      : { configured: false, install: null };
   }
 
   /**
@@ -767,32 +764,5 @@ export class RuleLoader {
     } catch {
       await vscode.workspace.fs.writeFile(gitignoreUri, Buffer.from(entry.trim() + '\n', 'utf-8'));
     }
-  }
-
-  /**
-   * Verify the installation is complete.
-   */
-  async verify(workspaceUri: vscode.Uri): Promise<{ valid: boolean; missing: string[] }> {
-    const requiredPaths = [
-      '.kiro/skills/aidlc/SKILL.md',
-      '.kiro/tools/aidlc-utility.ts',
-      '.kiro/hooks',
-      '.kiro/agents',
-      'aidlc/spaces/default/memory',
-      'AGENTS.md',
-    ];
-
-    const missing: string[] = [];
-
-    for (const p of requiredPaths) {
-      const uri = vscode.Uri.joinPath(workspaceUri, p);
-      try {
-        await vscode.workspace.fs.stat(uri);
-      } catch {
-        missing.push(p);
-      }
-    }
-
-    return { valid: missing.length === 0, missing };
   }
 }

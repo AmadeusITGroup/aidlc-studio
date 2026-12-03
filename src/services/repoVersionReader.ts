@@ -35,12 +35,16 @@ export function parseRepoAidlcVersion(fileText: string): string | null {
 
 /**
  * Read and parse the repo's `<engineDir>/tools/aidlc-version.ts` for the
- * installed harness. Returns the version string, or null when the file is
- * absent or unparseable. Never throws.
+ * installed harness (pass `engineDir` when the caller already detected it).
+ * Returns the version string, or null when the file is absent or
+ * unparseable. Never throws.
  */
-export async function readRepoAidlcVersion(workspaceUri: vscode.Uri): Promise<string | null> {
+export async function readRepoAidlcVersion(
+  workspaceUri: vscode.Uri,
+  engineDir?: string
+): Promise<string | null> {
   try {
-    const engineDir = await resolveEngineDir(workspaceUri);
+    engineDir ??= await resolveEngineDir(workspaceUri);
     const fileUri = vscode.Uri.joinPath(
       workspaceUri, engineDir, ...REPO_VERSION_FILE_RELPATH.split('/')
     );

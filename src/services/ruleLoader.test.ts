@@ -115,11 +115,18 @@ describe('isWorkspaceConfigured', () => {
     expect(await loader.isWorkspaceConfigured()).toBe(true);
   });
 
-  it('installedHarness tells Kiro CLI from Kiro IDE through harness.json', async () => {
-    existingPaths.add('/ws/.kiro/skills/aidlc/SKILL.md');
-    diskFiles.set('/ws/.kiro/tools/data/harness.json', JSON.stringify({ name: 'kiro' }));
+  it('workspaceInstall tells Kiro CLI from Kiro IDE through the project stamp', async () => {
+    existingPaths.add('/ws/aidlc/spaces/default/memory');
+    diskFiles.set('/ws/.kiro/tools/data/aidlc-stamp.json', JSON.stringify({
+      schemaVersion: 1, distribution: 'kiro', harnessDir: '.kiro', frameworkVersion: '2.10.0',
+    }));
+    diskFiles.set('/ws/.kiro/tools/data/harness.json', JSON.stringify({
+      schemaVersion: 1, distribution: 'kiro', name: 'kiro', productName: 'Kiro CLI', harnessDir: '.kiro',
+    }));
     const loader = new RuleLoader(makeContext());
-    expect(await loader.installedHarness()).toBe('kiro');
+    const { configured, install } = await loader.workspaceInstall();
+    expect(configured).toBe(true);
+    expect(install).toMatchObject({ harness: 'kiro', engineDir: '.kiro', productName: 'Kiro CLI' });
   });
 
   it('returns FALSE when only a global binary exists but the workspace is empty', async () => {
@@ -252,7 +259,7 @@ describe('workspace update (README: aidlc config --dry-run, then aidlc config)',
   it("apply retries with the project's installed harness, not the host's", async () => {
     // Host is Kiro (mock appName), but the project was configured for copilot.
     existingPaths.add('/ws/.github/skills/aidlc/SKILL.md');
-    diskFiles.set('/ws/.aidlc/tools/data/harness.json', JSON.stringify({ name: 'copilot' }));
+    diskFiles.set('/ws/.aidlc/tools/data/aidlc-stamp.json', JSON.stringify({ schemaVersion: 1, distribution: 'copilot', harnessDir: '.aidlc', frameworkVersion: '2.10.0' }));
     const seen: string[] = [];
     shellRun = async (c) => {
       seen.push(c);

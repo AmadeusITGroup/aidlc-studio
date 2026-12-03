@@ -6,6 +6,7 @@ import { AidlcCli } from '../services/aidlcCli';
 import { AIDLC_VARIANTS, AidlcVariant, detectHostHarness, getVariant } from '../services/variants';
 import { amadeusInstallNextSteps, amadeusManualInstallHint } from '../services/installCommands';
 import { detectCliPresence } from '../services/cliPresence';
+import { harnessDisplayName } from '../services/harnessLayout';
 
 export class SetupCommand {
   constructor(
@@ -28,20 +29,20 @@ export class SetupCommand {
 
     try {
       // Check if already configured
-      const isConfigured = await this.ruleLoader.isWorkspaceConfigured();
+      const { configured: isConfigured, install } = await this.ruleLoader.workspaceInstall();
       if (isConfigured) {
-        const installed = await this.ruleLoader.installedHarness();
         const host = detectHostHarness();
         let summary = 'AIDLC is already installed in this workspace.';
-        if (installed) {
-          this.outputChannel.appendLine(`Existing AIDLC install detected (harness "${installed}").`);
-          summary = `AIDLC is already installed in this workspace (harness "${installed}"). Reinstall keeps "${installed}".`;
-          if (installed !== host) {
+        if (install) {
+          const name = harnessDisplayName(install);
+          this.outputChannel.appendLine(`Existing AIDLC install detected: ${name} (harness "${install.harness}").`);
+          summary = `AIDLC is already installed in this workspace for ${name}. Reinstall keeps ${name}.`;
+          if (install.harness !== host) {
             // aidlc config refuses a second harness in one project (they share AGENTS.md).
-            summary += ` A project holds one harness, so "${host}" cannot be added beside it; ` +
+            summary += ` A project holds one harness, so the "${host}" harness cannot be added beside it; ` +
               'to switch, remove the existing install first.';
             this.outputChannel.appendLine(
-              `Note: this project uses "${installed}", not "${host}". Reinstall keeps "${installed}".`
+              `Note: this project uses "${install.harness}", not "${host}". Reinstall keeps "${install.harness}".`
             );
           }
         }
@@ -429,7 +430,7 @@ export class SetupCommand {
     // Run the doctor command that matches how this variant installs, derived
     // directly from the variant's doctorMode:
     //  - 'native' (AWS) -> `aidlc doctor`
-    //  - 'bun-tool' (Amadeus/custom) -> `bun .kiro/tools/aidlc-utility.ts doctor`
+    //  - 'bun-tool' (Amadeus/custom) -> `bun <engine dir>/tools/aidlc-utility.ts doctor`
     const mode = this.ruleLoader.variant.doctorMode;
 
     this.outputChannel.appendLine('');

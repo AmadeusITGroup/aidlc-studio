@@ -14,7 +14,7 @@ import { getVariant } from '../services/variants';
  *                        the CLI itself (`aidlc update --check`); when no CLI
  *                        is installed there is nothing to update.
  *  2. UPDATE WORKSPACE — re-apply the installed CLI's framework into THIS
- *                        project's `.kiro/` (`aidlc config`). "Is a refresh
+ *                        project (`aidlc config`). "Is a refresh
  *                        needed?" = the workspace framework version vs what the
  *                        installed CLI would write (reported honestly, never
  *                        inventing a target version).

@@ -40,7 +40,7 @@ export interface WorkspaceUpdateState {
   configured: boolean;
   /** True when an `aidlc` CLI is present on this machine. */
   cliPresent: boolean;
-  /** Workspace framework-rules version (.kiro/tools/aidlc-version.ts), or null. */
+  /** Workspace framework-rules version (<engine dir>/tools/aidlc-version.ts), or null. */
   workspaceVersion: string | null;
   /** Installed CLI version, or null when it could not be read. */
   cliVersion: string | null;

@@ -124,7 +124,7 @@ export class DocsPanel {
   <ol>
     <li>Install <code>bun</code> (JavaScript runtime for AIDLC hooks) if missing</li>
     <li>Install the AI-DLC framework for your chosen variant</li>
-    <li>Copy the framework into your workspace (<code>.kiro/</code> and <code>aidlc/</code>)</li>
+    <li>Copy the framework into your workspace (<code>aidlc/</code> plus <code>.kiro/</code> for Kiro, or <code>.github/</code> and <code>.aidlc/</code> for GitHub Copilot)</li>
     <li>Run <code>/aidlc --doctor</code> to verify everything works</li>
   </ol>
 
@@ -317,10 +317,10 @@ export class DocsPanel {
   <h3>File Locations</h3>
   <table>
     <tr><th>Path</th><th>What</th></tr>
-    <tr><td><code>.kiro/skills/aidlc/</code></td><td>AIDLC skill definition (makes /aidlc work)</td></tr>
-    <tr><td><code>.kiro/tools/</code></td><td>Framework bun-based CLI tools</td></tr>
-    <tr><td><code>.kiro/hooks/</code></td><td>Framework hooks (audit, sensors, gates)</td></tr>
-    <tr><td><code>.kiro/agents/</code></td><td>14 agent persona definitions</td></tr>
+    <tr><td><code>.kiro/skills/aidlc/</code> (Kiro) · <code>.github/skills/aidlc/</code> (GitHub Copilot)</td><td>AIDLC skill definition (makes /aidlc work)</td></tr>
+    <tr><td><code>.kiro/tools/</code> · <code>.aidlc/tools/</code></td><td>Framework bun-based CLI tools</td></tr>
+    <tr><td><code>.kiro/hooks/</code> · <code>.aidlc/hooks/</code></td><td>Framework hooks (audit, sensors, gates)</td></tr>
+    <tr><td><code>.kiro/agents/</code> · <code>.aidlc/agents/</code> (Copilot also gets <code>.github/agents/</code>)</td><td>14 agent persona definitions</td></tr>
     <tr><td><code>aidlc/spaces/default/intents/</code></td><td>Intent record directories</td></tr>
     <tr><td><code>aidlc/spaces/default/intents/active-intent</code></td><td>Pointer to current intent</td></tr>
     <tr><td><code>aidlc/spaces/default/intents/intents.json</code></td><td>Intent metadata list</td></tr>

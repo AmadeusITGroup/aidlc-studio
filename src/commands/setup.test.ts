@@ -91,14 +91,13 @@ function makeOutputChannel() {
  *  failures for the CLI-first / bootstrap paths to exercise the fallback. */
 function makeRuleLoader(opts: {
   configured?: boolean;
-  installedHarness?: string | null;
+  install?: { harness: string; engineDir: string; productName: string | null; frameworkVersion: string | null } | null;
   configureThrows?: boolean;
   nativeThrows?: boolean;
   amadeusThrows?: boolean;
 } = {}) {
   return {
-    isWorkspaceConfigured: async () => opts.configured ?? false,
-    installedHarness: async () => opts.installedHarness ?? null,
+    workspaceInstall: async () => ({ configured: opts.configured ?? false, install: opts.install ?? null }),
     setVariant: () => { calls.push('setVariant'); },
     get variant() {
       return { doctorMode: 'native' };
@@ -265,33 +264,33 @@ describe('SetupCommand — existing install', () => {
   it('names the detected harness and does not reinstall when the user cancels', async () => {
     cliPresent = true;
     const cmd = new SetupCommand(
-      makeRuleLoader({ configured: true, installedHarness: 'copilot' }),
+      makeRuleLoader({ configured: true, install: { harness: 'copilot', engineDir: '.aidlc', productName: 'GitHub Copilot', frameworkVersion: '2.10.0' } }),
       makeOutputChannel(),
       async () => undefined
     );
     await cmd.execute();
     expect(warnings[0]).toContain('already installed');
-    expect(warnings[0]).toContain('"copilot"');
-    expect(logLines.some((l) => l.includes('harness "copilot"'))).toBe(true);
+    expect(warnings[0]).toContain('for GitHub Copilot');
+    expect(logLines.some((l) => l.includes('GitHub Copilot (harness "copilot")'))).toBe(true);
     expect(calls).not.toContain('configureWorkspaceForVariant');
   });
 
   it('explains that reinstall keeps a harness other than this editor\'s', async () => {
     cliPresent = true;
     const cmd = new SetupCommand(
-      makeRuleLoader({ configured: true, installedHarness: 'kiro-ide' }),
+      makeRuleLoader({ configured: true, install: { harness: 'kiro-ide', engineDir: '.kiro', productName: 'Kiro IDE', frameworkVersion: '2.10.0' } }),
       makeOutputChannel(),
       async () => undefined
     );
     await cmd.execute();
-    expect(warnings[0]).toContain('Reinstall keeps "kiro-ide"');
-    expect(warnings[0]).toContain('"copilot" cannot be added');
+    expect(warnings[0]).toContain('Reinstall keeps Kiro IDE');
+    expect(warnings[0]).toContain('"copilot" harness cannot be added');
   });
 
   it('adds no switch note when the installed harness is this editor\'s', async () => {
     cliPresent = true;
     const cmd = new SetupCommand(
-      makeRuleLoader({ configured: true, installedHarness: 'copilot' }),
+      makeRuleLoader({ configured: true, install: { harness: 'copilot', engineDir: '.aidlc', productName: 'GitHub Copilot', frameworkVersion: '2.10.0' } }),
       makeOutputChannel(),
       async () => undefined
     );
