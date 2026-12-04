@@ -21,6 +21,7 @@ import {
   doctorReportsInteractiveOnlyPath,
   HarnessAdditionVerdict,
   harnessAdditionVerdict,
+  INSTALLER_TERMINAL_NAME,
   reportsConfigConflict,
 } from './installCommands';
 import { readAidlcInstall } from './aidlcInstallReader';
@@ -280,7 +281,7 @@ export class RuleLoader {
     );
     this.outputChannel?.appendLine(`Launching the official Amadeus installer in a terminal (${shellPath}):`);
     this.outputChannel?.appendLine(`  ${command}`);
-    const terminal = vscode.window.createTerminal({ name: 'AIDLC Installer', shellPath });
+    const terminal = vscode.window.createTerminal({ name: INSTALLER_TERMINAL_NAME, shellPath });
     terminal.show();
     terminal.sendText(command);
     this.outputChannel?.appendLine(amadeusInstallNextSteps(process.platform));

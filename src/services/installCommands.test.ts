@@ -155,11 +155,12 @@ describe('amadeus install messaging', () => {
 
   it('next steps differ per OS and mention eve credentials + re-running Setup', () => {
     const win = amadeusInstallNextSteps('win32');
-    expect(win).toContain('quit and reopen');
+    expect(win).toContain('no restart needed');
+    expect(win).not.toContain('quit and reopen');
     expect(win).toContain('not as administrator');
     const mac = amadeusInstallNextSteps('darwin');
-    expect(mac).toContain('open a new terminal');
-    expect(amadeusInstallNextSteps('linux')).toContain('open a new terminal');
+    expect(mac).toContain('no restart needed');
+    expect(amadeusInstallNextSteps('linux')).toContain('no restart needed');
     for (const s of [win, mac]) {
       expect(s).toContain('Setup again');
       expect(s).toContain('eve credentials amaiisdom <your-username>');
