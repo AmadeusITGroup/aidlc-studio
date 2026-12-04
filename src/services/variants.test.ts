@@ -12,6 +12,7 @@ import {
 let rulesSource = '';
 
 vi.mock('vscode', () => ({
+  env: { appName: 'Visual Studio Code', uriScheme: 'vscode' },
   workspace: {
     getConfiguration: () => ({
       get: (_key: string, fallback: string) => (rulesSource === '' ? fallback : rulesSource),
@@ -108,6 +109,17 @@ describe('detectHostHarness', () => {
     expect(detectHostHarness('KIRO IDE')).toBe('kiro-ide');
   });
 
+  it('selects copilot for VS Code Insiders and OSS builds (appName + uriScheme)', () => {
+    expect(detectHostHarness('Visual Studio Code - Insiders', 'vscode-insiders')).toBe('copilot');
+    expect(detectHostHarness('Code - OSS', 'code-oss')).toBe('copilot');
+    expect(detectHostHarness('VSCodium', 'vscodium')).toBe('copilot');
+  });
+
+  it("selects kiro-ide when only Kiro's uriScheme names it", () => {
+    expect(detectHostHarness('Some Kiro Build', 'kiro')).toBe('kiro-ide');
+    expect(detectHostHarness('Unknown', 'kiro')).toBe('kiro-ide');
+  });
+
   it('defaults to copilot for any other host', () => {
     expect(detectHostHarness('Some Other Editor')).toBe('copilot');
     expect(detectHostHarness('')).toBe('copilot');
@@ -124,6 +136,13 @@ describe('resolveHarness', () => {
 
   it('AWS in VS Code installs copilot (supported, no fallback)', () => {
     expect(resolveHarness(aws, 'Visual Studio Code')).toEqual({ harness: 'copilot', fellBack: false });
+  });
+
+  it('AWS and Amadeus in VS Code Insiders install copilot (no fallback)', () => {
+    for (const v of [aws, amadeus]) {
+      expect(resolveHarness(v, 'Visual Studio Code - Insiders', 'vscode-insiders'))
+        .toEqual({ harness: 'copilot', fellBack: false });
+    }
   });
 
   it('Amadeus in Kiro installs kiro-ide (supported, no fallback)', () => {

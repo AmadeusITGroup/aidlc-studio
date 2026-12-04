@@ -239,7 +239,7 @@ function activateInternal(context: vscode.ExtensionContext): void {
           await vscode.env.clipboard.writeText(chatCmd);
 
           vscode.window.showInformationMessage(
-            `Switched to "${intent.label}". Copied "${chatCmd}" to clipboard — paste in Kiro chat to sync the chat session.`,
+            `Switched to "${intent.label}". Copied "${chatCmd}" to clipboard — paste in the AI chat to sync the chat session.`,
             'OK'
           );
         } catch (error) {
@@ -443,6 +443,6 @@ async function checkSetupAndResume(
   if (action === 'Copy Continue Command') {
     const continueCmd = `/aidlc please continue the workflow for the "${state.intent.label}" intent${currentStage ? ` from stage ${currentStage.id} (${currentStage.name})` : ''}`;
     await vscode.env.clipboard.writeText(continueCmd);
-    vscode.window.showInformationMessage('Copied to clipboard. Paste in Kiro chat to continue.');
+    vscode.window.showInformationMessage('Copied to clipboard. Paste in the AI chat to continue.');
   }
 }

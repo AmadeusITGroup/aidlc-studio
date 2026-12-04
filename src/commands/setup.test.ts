@@ -9,6 +9,8 @@ let accessResult: { accessible: boolean; reason?: string };
 
 // Spy calls recorded on the fake RuleLoader.
 const calls: string[] = [];
+// Messages passed to vscode.window.showWarningMessage.
+const warnings: string[] = [];
 
 vi.mock('vscode', () => {
   return {
@@ -23,7 +25,7 @@ vi.mock('vscode', () => {
       createOutputChannel: () => makeOutputChannel(),
       showQuickPick: async () =>
         quickPickId ? { id: quickPickId, label: quickPickId, detail: '' } : undefined,
-      showWarningMessage: async () => undefined,
+      showWarningMessage: async (msg: string) => { warnings.push(msg); return undefined; },
       showInformationMessage: async () => undefined,
       showErrorMessage: async () => undefined,
       withProgress: async (
@@ -89,12 +91,13 @@ function makeOutputChannel() {
  *  failures for the CLI-first / bootstrap paths to exercise the fallback. */
 function makeRuleLoader(opts: {
   configured?: boolean;
+  install?: { harness: string; engineDir: string; productName: string | null } | null;
   configureThrows?: boolean;
   nativeThrows?: boolean;
   amadeusThrows?: boolean;
 } = {}) {
   return {
-    isWorkspaceConfigured: async () => opts.configured ?? false,
+    workspaceInstall: async () => ({ configured: opts.configured ?? false, install: opts.install ?? null }),
     setVariant: () => { calls.push('setVariant'); },
     get variant() {
       return { doctorMode: 'native' };
@@ -122,6 +125,7 @@ function makeRuleLoader(opts: {
 
 beforeEach(() => {
   calls.length = 0;
+  warnings.length = 0;
   logLines.length = 0;
   bunChecks.count = 0;
   cliPresent = false;
@@ -253,5 +257,33 @@ describe('SetupCommand — CLI-first branching', () => {
 
     expect(calls).not.toContain('installViaNativeInstaller');
     expect(calls).not.toContain('launchAmadeusInstaller');
+  });
+});
+
+describe('SetupCommand — existing install', () => {
+  it('names the detected harness and does not reinstall when the user cancels', async () => {
+    cliPresent = true;
+    const cmd = new SetupCommand(
+      makeRuleLoader({ configured: true, install: { harness: 'copilot', engineDir: '.aidlc', productName: 'GitHub Copilot' } }),
+      makeOutputChannel(),
+      async () => undefined
+    );
+    await cmd.execute();
+    expect(warnings[0]).toContain('already installed');
+    expect(warnings[0]).toContain('for GitHub Copilot. Reinstall keeps GitHub Copilot.');
+    expect(logLines.some((l) => l.includes('Existing AIDLC install detected: GitHub Copilot.'))).toBe(true);
+    expect(calls).not.toContain('configureWorkspaceForVariant');
+  });
+
+  it("names the install by product name only, never this editor's harness", async () => {
+    cliPresent = true;
+    const cmd = new SetupCommand(
+      makeRuleLoader({ configured: true, install: { harness: 'kiro-ide', engineDir: '.kiro', productName: 'Kiro IDE' } }),
+      makeOutputChannel(),
+      async () => undefined
+    );
+    await cmd.execute();
+    expect(warnings[0]).toContain('Reinstall keeps Kiro IDE.');
+    expect(warnings[0]).not.toMatch(/copilot|kiro-ide/);
   });
 });

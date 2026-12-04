@@ -11,7 +11,8 @@ export class OpenReferenceCommand {
       return;
     }
 
-    // Try workspace-local reference first, fall back to extension-bundled
+    // Try workspace-local reference first, fall back to extension-bundled.
+    // Kiro-only on purpose: `steering/` is a Kiro concept with no copilot equivalent.
     const workspaceRef = vscode.Uri.joinPath(
       workspaceFolder.uri,
       '.kiro',
