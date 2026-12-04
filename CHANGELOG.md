@@ -12,6 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Projects set up for GitHub Copilot are detected as installed (#19).
 - VS Code Insiders and OSS builds are recognized.
 - Messages say "the AI chat" instead of "Kiro chat".
+- No IDE restart after the first setup: Studio picks up the PATH changes the
+  installers made, for the window and for new terminals.
 
 ### Changed
 

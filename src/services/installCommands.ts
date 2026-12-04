@@ -55,6 +55,9 @@ export function aidlcBinaryCandidates(platform: NodeJS.Platform, home: string): 
   ];
 }
 
+/** Name of the terminal the official Amadeus installer runs in. */
+export const INSTALLER_TERMINAL_NAME = 'AIDLC Installer';
+
 /** A terminal launch spec: the shell to open and the line to send to it. */
 export interface InstallerTerminal {
   shellPath: string;
@@ -113,9 +116,10 @@ export function amadeusManualInstallHint(
 export function amadeusInstallNextSteps(platform: NodeJS.Platform): string {
   const after =
     platform === 'win32'
-      ? 'When the installer finishes, quit and reopen this editor so the new PATH is picked up. ' +
-        'It must run in PowerShell, not as administrator.'
-      : 'When the installer finishes, open a new terminal so the new PATH is picked up.';
+      ? 'It must run in PowerShell, not as administrator. When it finishes, close that terminal: ' +
+        'AIDLC Studio then adds the new PATH to this window and to new terminals, no restart needed.'
+      : 'When it finishes, close that terminal: AIDLC Studio then adds the new PATH to this window ' +
+        'and to new terminals, no restart needed.';
   return (
     `The Amadeus AI-DLC installer is running in the "AIDLC Installer" terminal. ${after} ` +
     'Then run Setup again to configure this project. If you skipped the credentials prompt, ' +
