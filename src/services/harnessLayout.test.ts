@@ -276,7 +276,7 @@ describe('readers follow the installed harness', () => {
     const result = await new AidlcCli(out, ws).doctor('native');
     expect(result.passed).toBe(true);
     expect(execCalls).toHaveLength(1);
-    expect(execCalls[0]).toMatch(/aidlc"? "doctor"$/);
+    expect(execCalls[0]).toMatch(/aidlc"? "doctor" "--json"$/);
     expect(execCalls[0]).not.toContain('aidlc-utility.ts');
   });
 
@@ -284,7 +284,7 @@ describe('readers follow the installed harness', () => {
     const ws = project(['copilot']);
     const result = await new AidlcCli(out, ws).doctor('bun-tool');
     expect(result.passed).toBe(true);
-    expect(execCalls).toEqual([`bun "${join(ws.fsPath, '.aidlc', 'tools', 'aidlc-utility.ts')}" "doctor"`]);
+    expect(execCalls).toEqual([`bun "${join(ws.fsPath, '.aidlc', 'tools', 'aidlc-utility.ts')}" "doctor" "--json"`]);
   });
 });
 

@@ -5,8 +5,19 @@ import * as fs from 'fs';
 import { aidlcBinaryCandidates } from './installCommands';
 import { resolveEngineDir } from './harnessLayout';
 import type { DoctorMode } from './variants';
+import {
+  DoctorResult,
+  doctorRejectedJsonFlag,
+  formatDoctorChecks,
+  parseDoctorOutput,
+} from './doctorParser';
 
 const execAsync = promisify(exec);
+
+interface RunOptions {
+  /** Echo stdout to the output channel (default true). */
+  echoStdout?: boolean;
+}
 
 /**
  * Result of running an AIDLC CLI command.
@@ -18,23 +29,7 @@ export interface AidlcCliResult {
   exitCode: number;
 }
 
-/**
- * Doctor check result parsed from /aidlc --doctor output.
- */
-export interface DoctorResult {
-  passed: boolean;
-  checks: DoctorCheck[];
-  failures: string[];
-  warnings: string[];
-  /** Raw doctor stdout + stderr, for classifiers (e.g. interactive-only PATH). */
-  raw?: string;
-}
-
-export interface DoctorCheck {
-  name: string;
-  passed: boolean;
-  message: string;
-}
+export type { DoctorResult, DoctorCheck } from './doctorParser';
 
 /**
  * Wrapper around the /aidlc CLI commands.
@@ -66,46 +61,29 @@ export class AidlcCli {
    *
    * The mode comes from the variant, never from the files on disk: core ships
    * `aidlc-utility.ts` in every harness's engine dir, CLI installs included.
+   *
+   * Doctor runs with `--json` and the structured result is parsed; builds that
+   * predate `--json` fall back to parsing the human-readable output.
    */
   async doctor(mode: DoctorMode): Promise<DoctorResult> {
-    const result = mode === 'native'
-      ? await this.runNativeAidlc(['doctor'])
-      : await this.runTool('aidlc-utility.ts', ['doctor']);
+    const run = (args: string[]) => mode === 'native'
+      ? this.runNativeAidlc(args, { echoStdout: false })
+      : this.runTool('aidlc-utility.ts', args, { echoStdout: false });
 
-    const checks: DoctorCheck[] = [];
-    const failures: string[] = [];
-    const warnings: string[] = [];
-
-    // Parse doctor output lines
-    const lines = result.stdout.split('\n');
-    for (const line of lines) {
-      const trimmed = line.trim();
-      if (!trimmed) {
-        continue;
-      }
-
-      if (trimmed.startsWith('\u2713') || trimmed.startsWith('✓')) {
-        // Passed check
-        const message = trimmed.replace(/^[✓\u2713]\s*/, '');
-        checks.push({ name: message, passed: true, message });
-      } else if (trimmed.startsWith('\u2717') || trimmed.startsWith('✗') || trimmed.startsWith('ERROR')) {
-        // Failed check
-        const message = trimmed.replace(/^[✗\u2717]\s*/, '').replace(/^ERROR\s*/, '');
-        checks.push({ name: message, passed: false, message });
-        failures.push(message);
-      } else if (trimmed.startsWith('⚠') || trimmed.startsWith('WARNING')) {
-        const message = trimmed.replace(/^[⚠]\s*/, '').replace(/^WARNING\s*/, '');
-        warnings.push(message);
-      }
+    let result = await run(['doctor', '--json']);
+    if (doctorRejectedJsonFlag(result.stdout, result.stderr, result.exitCode)) {
+      result = await run(['doctor']);
     }
 
-    return {
-      passed: result.exitCode === 0,
-      checks,
-      failures,
-      warnings,
-      raw: `${result.stdout}\n${result.stderr}`,
-    };
+    const parsed = parseDoctorOutput(result.stdout, result.stderr, result.exitCode);
+    if (parsed.structured) {
+      for (const line of formatDoctorChecks(parsed)) {
+        this.outputChannel.appendLine(line);
+      }
+    } else if (result.stdout) {
+      this.outputChannel.appendLine(result.stdout);
+    }
+    return parsed;
   }
 
   /**
@@ -267,7 +245,10 @@ export class AidlcCli {
    * Run the native `aidlc` binary (AWS native install). Mirrors runTool()'s
    * result shape and output logging.
    */
-  private async runNativeAidlc(args: string[]): Promise<AidlcCliResult> {
+  private async runNativeAidlc(
+    args: string[],
+    options: RunOptions = {}
+  ): Promise<AidlcCliResult> {
     const bin = this.resolveNativeAidlcBinary();
     const cmd = `${bin} ${args.map((a) => `"${a}"`).join(' ')}`;
     this.outputChannel.appendLine(`> ${cmd}`);
@@ -278,7 +259,7 @@ export class AidlcCli {
         timeout: 60000,
         env: { ...process.env },
       });
-      if (stdout) {
+      if (stdout && options.echoStdout !== false) {
         this.outputChannel.appendLine(stdout);
       }
       if (stderr) {
@@ -295,7 +276,11 @@ export class AidlcCli {
     }
   }
 
-  private async runTool(tool: string, args: string[]): Promise<AidlcCliResult> {
+  private async runTool(
+    tool: string,
+    args: string[],
+    options: RunOptions = {}
+  ): Promise<AidlcCliResult> {
     const toolPath = vscode.Uri.joinPath(await this.toolsDirUri(), tool).fsPath;
     const cmd = `bun "${toolPath}" ${args.map((a) => `"${a}"`).join(' ')}`;
 
@@ -308,7 +293,7 @@ export class AidlcCli {
         env: { ...process.env },
       });
 
-      if (stdout) {
+      if (stdout && options.echoStdout !== false) {
         this.outputChannel.appendLine(stdout);
       }
       if (stderr) {
