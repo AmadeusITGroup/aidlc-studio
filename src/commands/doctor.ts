@@ -50,6 +50,12 @@ export class DoctorCommand {
         if (result.passed) {
           const passCount = result.checks.filter((c) => c.passed).length;
           this.outputChannel.appendLine(`✓ All checks passed (${passCount} total)`);
+          if (result.warnings.length > 0) {
+            this.outputChannel.appendLine(`⚠ ${result.warnings.length} warning(s):`);
+            for (const w of result.warnings) {
+              this.outputChannel.appendLine(`  ⚠ ${w}`);
+            }
+          }
           vscode.window.showInformationMessage(
             `AIDLC doctor: all ${passCount} checks passed.`
           );

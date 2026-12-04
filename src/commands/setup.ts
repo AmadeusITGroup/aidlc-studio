@@ -433,6 +433,9 @@ export class SetupCommand {
     if (result.passed) {
       const passCount = result.checks.filter((c) => c.passed).length;
       this.outputChannel.appendLine(`\n✓ All checks passed (${passCount} total)`);
+      for (const w of result.warnings) {
+        this.outputChannel.appendLine(`  ⚠ ${w}`);
+      }
     } else {
       this.outputChannel.appendLine(`\n✗ ${result.failures.length} failure(s):`);
       for (const f of result.failures) {
