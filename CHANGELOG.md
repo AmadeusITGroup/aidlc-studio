@@ -21,6 +21,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - VS Code Insiders and OSS builds are recognized as copilot hosts; Kiro is
   detected from `uriScheme` as well as `appName`.
 - User-facing text no longer says "Kiro chat" in VS Code.
+- No IDE restart after the first setup: the IDE reads PATH only when it
+  starts (Reload Window keeps it), so the `aidlc` CLI, bun and the other
+  prerequisites stayed invisible. On activation, after setup and when the
+  installer terminal closes, Studio re-reads the PATH the installers
+  persisted (the login shell's PATH on macOS / Linux, the user and machine
+  PATH from the registry on Windows) and appends the missing entries to the
+  window and to new terminals.
 
 ### Changed
 
