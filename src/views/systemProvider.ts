@@ -5,13 +5,16 @@ import { BunInstaller } from '../services/bunInstaller';
 import { GitInstaller } from '../services/gitInstaller';
 import { readRepoAidlcVersion } from '../services/repoVersionReader';
 import { harnessDisplayName, InstalledHarness, installsDisplayName } from '../services/harnessLayout';
+import { DoctorCheck } from '../services/doctorParser';
+import { lastDoctorResult, onDoctorResult, summarizeDoctorHealth } from '../services/doctorStatus';
 
 /**
  * System view — shows setup/health/bun/version status.
  * Every item is click-to-act:
  *   - Setup not done → click installs AIDLC
  *   - bun missing    → click installs bun
- *   - Health         → click runs /aidlc --doctor
+ *   - Health         → click runs /aidlc --doctor; after a doctor run it
+ *                      shows the result and expands to the checks needing attention
  *   - Version        → click checks for updates; "Update Now" when available
  */
 export class SystemProvider implements vscode.TreeDataProvider<SystemItem> {
@@ -33,7 +36,9 @@ export class SystemProvider implements vscode.TreeDataProvider<SystemItem> {
     private readonly updateChecker: UpdateChecker,
     private readonly bunInstaller: BunInstaller,
     private readonly gitInstaller: GitInstaller
-  ) {}
+  ) {
+    onDoctorResult(() => this.refresh());
+  }
 
   refresh(): void {
     this._onDidChangeTreeData.fire();
@@ -111,7 +116,7 @@ export class SystemProvider implements vscode.TreeDataProvider<SystemItem> {
 
   async getChildren(element?: SystemItem): Promise<SystemItem[]> {
     if (element) {
-      return [];
+      return element.contextValue?.startsWith('system-health') ? this.buildHealthChildren() : [];
     }
 
     const items: SystemItem[] = [];
@@ -265,15 +270,45 @@ export class SystemProvider implements vscode.TreeDataProvider<SystemItem> {
     return item;
   }
 
-  private buildHealthItem(): SystemItem {
+  private prerequisiteIssues(): string[] {
     // Health gates on the framework + bun only. Git is purely informational
     // (its own row) and must not affect Health pass/fail.
-    const healthy = this.setupConfigured && this.bunInstalled;
+    const issues: string[] = [];
+    if (!this.setupConfigured) { issues.push('AIDLC not installed'); }
+    if (!this.bunInstalled) { issues.push('bun not installed'); }
+    return issues;
+  }
 
-    if (healthy) {
+  private buildHealthItem(): SystemItem {
+    const issues = this.prerequisiteIssues();
+    const doctor = lastDoctorResult();
+
+    if (doctor) {
+      const summary = summarizeDoctorHealth(doctor);
+      const state = issues.length > 0 ? 'fail' : summary.state;
+      const icon = state === 'pass'
+        ? new vscode.ThemeIcon('heart', new vscode.ThemeColor('testing.iconPassed'))
+        : state === 'warn'
+          ? new vscode.ThemeIcon('warning', new vscode.ThemeColor('notificationsWarningIcon.foreground'))
+          : new vscode.ThemeIcon('error', new vscode.ThemeColor('testing.iconFailed'));
+      const item = new SystemItem('Health', summary.description, icon, `system-health-${state}`);
+      if (issues.length > 0 || doctor.checks.some((c) => !c.passed)) {
+        item.collapsibleState = vscode.TreeItemCollapsibleState.Expanded;
+      }
+      const lines = [`**Last doctor run:** ${doctor.summary ?? summary.description}`];
+      if (issues.length > 0) {
+        lines.push('', ...issues.map((i) => `- ${i}`));
+      }
+      lines.push('', '*Click to run the health check again.*');
+      item.tooltip = new vscode.MarkdownString(lines.join('\n'));
+      item.command = { command: 'amadeus-aidlc.doctor', title: 'Run Health Check' };
+      return item;
+    }
+
+    if (issues.length === 0) {
       const item = new SystemItem(
         'Health',
-        'Passing',
+        'Prerequisites met — click to check',
         new vscode.ThemeIcon('heart', new vscode.ThemeColor('testing.iconPassed')),
         'system-health-ok'
       );
@@ -283,10 +318,6 @@ export class SystemProvider implements vscode.TreeDataProvider<SystemItem> {
       item.command = { command: 'amadeus-aidlc.doctor', title: 'Run Health Check' };
       return item;
     }
-
-    const issues: string[] = [];
-    if (!this.setupConfigured) { issues.push('AIDLC not installed'); }
-    if (!this.bunInstalled) { issues.push('bun not installed'); }
 
     const item = new SystemItem(
       'Health',
@@ -299,6 +330,45 @@ export class SystemProvider implements vscode.TreeDataProvider<SystemItem> {
     );
     item.command = { command: 'amadeus-aidlc.doctor', title: 'Run Health Check' };
     return item;
+  }
+
+  /** Prerequisite issues and the doctor checks that need attention (failures first). */
+  private buildHealthChildren(): SystemItem[] {
+    const children = this.prerequisiteIssues().map((issue) => new SystemItem(
+      issue,
+      '',
+      new vscode.ThemeIcon('error', new vscode.ThemeColor('testing.iconFailed')),
+      'system-health-issue'
+    ));
+    const doctor = lastDoctorResult();
+    if (!doctor) {
+      return children;
+    }
+    const ordered: DoctorCheck[] = [
+      ...doctor.checks.filter((c) => c.severity === 'fail'),
+      ...doctor.checks.filter((c) => c.severity === 'warn'),
+    ];
+    for (const check of ordered) {
+      const failed = check.severity === 'fail';
+      const child = new SystemItem(
+        check.message,
+        check.fix ? `fix: ${check.fix}` : '',
+        failed
+          ? new vscode.ThemeIcon('error', new vscode.ThemeColor('testing.iconFailed'))
+          : new vscode.ThemeIcon('warning', new vscode.ThemeColor('notificationsWarningIcon.foreground')),
+        failed ? 'system-health-check-fail' : 'system-health-check-warn'
+      );
+      const tooltip = new vscode.MarkdownString();
+      tooltip.appendMarkdown(`**${failed ? 'Failed' : 'Warning'}:** `);
+      tooltip.appendText(check.message);
+      if (check.fix) {
+        tooltip.appendMarkdown('\n\n**Fix:** ');
+        tooltip.appendText(check.fix);
+      }
+      child.tooltip = tooltip;
+      children.push(child);
+    }
+    return children;
   }
 
   /**
