@@ -6,6 +6,7 @@ import { AidlcCli } from '../services/aidlcCli';
 import { AIDLC_VARIANTS, AidlcVariant, getVariant } from '../services/variants';
 import { amadeusInstallNextSteps, amadeusManualInstallHint } from '../services/installCommands';
 import { detectCliPresence } from '../services/cliPresence';
+import { harnessDisplayName } from '../services/harnessLayout';
 
 export class SetupCommand {
   constructor(
@@ -28,10 +29,16 @@ export class SetupCommand {
 
     try {
       // Check if already configured
-      const isConfigured = await this.ruleLoader.isWorkspaceConfigured();
+      const { configured: isConfigured, install } = await this.ruleLoader.workspaceInstall();
       if (isConfigured) {
+        let summary = 'AIDLC is already installed in this workspace.';
+        if (install) {
+          const name = harnessDisplayName(install);
+          this.outputChannel.appendLine(`Existing AIDLC install detected: ${name}.`);
+          summary = `AIDLC is already installed in this workspace for ${name}. Reinstall keeps ${name}.`;
+        }
         const choice = await vscode.window.showWarningMessage(
-          'AIDLC is already installed in this workspace. What would you like to do?',
+          `${summary} What would you like to do?`,
           'Reinstall (overwrite)',
           'Run Doctor Only',
           'Cancel'
@@ -69,17 +76,17 @@ export class SetupCommand {
       this.outputChannel.appendLine('');
       this.outputChannel.appendLine('Next steps:');
       this.outputChannel.appendLine('  0. Start a NEW chat session so the agent picks up the new files');
-      this.outputChannel.appendLine('  1. In Kiro chat, type: /aidlc --doctor   (verify setup)');
+      this.outputChannel.appendLine('  1. In the AI chat, type: /aidlc --doctor   (verify setup)');
       this.outputChannel.appendLine('  2. Then type: /aidlc <description>       (start a workflow)');
       this.outputChannel.appendLine('');
 
       vscode.window.showInformationMessage(
-        'AIDLC installed. Start a new chat session, then type "/aidlc --doctor" in Kiro chat to verify, then "/aidlc [description]" to start.',
+        'AIDLC installed. Start a new chat session, then type "/aidlc --doctor" in the AI chat to verify, then "/aidlc [description]" to start.',
         'Copy /aidlc --doctor'
       ).then((action) => {
         if (action === 'Copy /aidlc --doctor') {
           vscode.env.clipboard.writeText('/aidlc --doctor');
-          vscode.window.showInformationMessage('Copied to clipboard. Paste in Kiro chat.');
+          vscode.window.showInformationMessage('Copied to clipboard. Paste in the AI chat.');
         }
       });
 
@@ -414,7 +421,7 @@ export class SetupCommand {
     // Run the doctor command that matches how this variant installs, derived
     // directly from the variant's doctorMode:
     //  - 'native' (AWS) -> `aidlc doctor`
-    //  - 'bun-tool' (Amadeus/custom) -> `bun .kiro/tools/aidlc-utility.ts doctor`
+    //  - 'bun-tool' (Amadeus/custom) -> `bun <engine dir>/tools/aidlc-utility.ts doctor`
     const mode = this.ruleLoader.variant.doctorMode;
 
     this.outputChannel.appendLine('');

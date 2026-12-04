@@ -1,4 +1,5 @@
 import * as vscode from 'vscode';
+import { resolveEngineDir } from './harnessLayout';
 import { exec } from 'child_process';
 import { promisify } from 'util';
 import { WorkflowState, Intent } from '../types';
@@ -54,7 +55,7 @@ export class StateManager {
 
   /**
    * Switch to a different intent using the framework's own CLI tool.
-   * Runs: bun .kiro/tools/aidlc-utility.ts intent <slug>
+   * Runs: bun <engineDir>/tools/aidlc-utility.ts intent <slug>
    */
   async switchToIntent(intent: Intent): Promise<void> {
     const workspaceFolder = vscode.workspace.workspaceFolders?.[0];
@@ -63,7 +64,8 @@ export class StateManager {
     }
 
     const slug = intent.label;
-    const toolPath = vscode.Uri.joinPath(workspaceFolder.uri, '.kiro', 'tools', 'aidlc-utility.ts').fsPath;
+    const engineDir = await resolveEngineDir(workspaceFolder.uri);
+    const toolPath = vscode.Uri.joinPath(workspaceFolder.uri, engineDir, 'tools', 'aidlc-utility.ts').fsPath;
 
     try {
       await execAsync(`bun "${toolPath}" intent ${slug}`, {

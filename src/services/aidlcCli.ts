@@ -1,9 +1,9 @@
 import * as vscode from 'vscode';
 import { exec } from 'child_process';
 import { promisify } from 'util';
-import * as path from 'path';
 import * as fs from 'fs';
 import { aidlcBinaryCandidates } from './installCommands';
+import { resolveEngineDir } from './harnessLayout';
 
 const execAsync = promisify(exec);
 
@@ -39,18 +39,20 @@ export interface DoctorCheck {
  * Wrapper around the /aidlc CLI commands.
  *
  * In Kiro IDE, /aidlc commands are invoked through the SKILL.md conductor
- * and bun-based tools under .kiro/tools/. This service provides programmatic
+ * and bun-based tools under the harness engine dir (`.kiro/tools/`, or
+ * `.aidlc/tools/` for copilot). This service provides programmatic
  * access to the deterministic utility commands that can be run outside the
  * chat context.
  */
 export class AidlcCli {
-  private toolsDir: string;
-
   constructor(
     private readonly outputChannel: vscode.OutputChannel,
     private readonly workspaceUri: vscode.Uri
-  ) {
-    this.toolsDir = path.join(workspaceUri.fsPath, '.kiro', 'tools');
+  ) {}
+
+  /** The installed harness's tools dir (`.kiro/tools` or `.aidlc/tools`). */
+  private async toolsDirUri(): Promise<vscode.Uri> {
+    return vscode.Uri.joinPath(this.workspaceUri, await resolveEngineDir(this.workspaceUri), 'tools');
   }
 
   /**
@@ -59,12 +61,12 @@ export class AidlcCli {
    *
    *  - AWS native install  -> `aidlc doctor` (native binary; a native install
    *    runs everything through `aidlc` and does not call bun).
-   *  - Amadeus / custom clone-copy -> `bun .kiro/tools/aidlc-utility.ts doctor`
+   *  - Amadeus / custom clone-copy -> `bun <engineDir>/tools/aidlc-utility.ts doctor`
    *    (there is no `aidlc` binary; the Bun tool is the entry point).
    *
    * When `mode` is omitted (e.g. the standalone Doctor command, which doesn't
    * know the variant) we auto-detect: if the workspace has the Bun tool
-   * (.kiro/tools/aidlc-utility.ts) we use it; otherwise we use `aidlc doctor`.
+   * (<engineDir>/tools/aidlc-utility.ts) we use it; otherwise we use `aidlc doctor`.
    */
   async doctor(mode: 'native' | 'bun-tool' | 'auto' = 'auto'): Promise<DoctorResult> {
     const useNative = mode === 'native'
@@ -250,14 +252,13 @@ export class AidlcCli {
   // --- Private ---
 
   /**
-   * True if this workspace has the Bun-based tool entry point, i.e. a
-   * Kiro-harness (Amadeus/custom clone-copy, or AWS kiro-ide) layout. A native
-   * AWS install does not ship .kiro/tools/aidlc-utility.ts.
+   * True if this workspace has the Bun-based tool entry point
+   * (`<engineDir>/tools/aidlc-utility.ts`) of the installed harness.
    */
   private async hasBunTool(): Promise<boolean> {
     try {
       await vscode.workspace.fs.stat(
-        vscode.Uri.joinPath(this.workspaceUri, '.kiro', 'tools', 'aidlc-utility.ts')
+        vscode.Uri.joinPath(await this.toolsDirUri(), 'aidlc-utility.ts')
       );
       return true;
     } catch {
@@ -314,7 +315,7 @@ export class AidlcCli {
   }
 
   private async runTool(tool: string, args: string[]): Promise<AidlcCliResult> {
-    const toolPath = path.join(this.toolsDir, tool);
+    const toolPath = vscode.Uri.joinPath(await this.toolsDirUri(), tool).fsPath;
     const cmd = `bun "${toolPath}" ${args.map((a) => `"${a}"`).join(' ')}`;
 
     this.outputChannel.appendLine(`> ${cmd}`);

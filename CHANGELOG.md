@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Detect an existing AI-DLC install made with the copilot (VS Code) harness
+  (`.github/skills/aidlc/` + `.aidlc/`), not only Kiro's `.kiro/` layout, so
+  setup, update, doctor, version and graph views recognize it (#19). The
+  install is identified the way core does it (`tools/data/aidlc-stamp.json`,
+  then `harness.json`, by `distribution`), which also tells Kiro CLI from Kiro
+  IDE. Its product name is shown in the System view and the setup prompt, and
+  its harness is reused by setup reinstall and workspace update when the
+  variant ships it (a project holds one harness: `aidlc config` refuses
+  copilot beside kiro-ide).
+- VS Code Insiders and OSS builds are recognized as copilot hosts; Kiro is
+  detected from `uriScheme` as well as `appName`.
+- User-facing text no longer says "Kiro chat" in VS Code.
+- No IDE restart after the first setup: the IDE reads PATH only when it
+  starts (Reload Window keeps it), so the `aidlc` CLI, bun and the other
+  prerequisites stayed invisible. On activation, after setup and when the
+  installer terminal closes, Studio re-reads the PATH the installers
+  persisted (the login shell's PATH on macOS / Linux, the user and machine
+  PATH from the registry on Windows) and appends the missing entries to the
+  window and to new terminals.
+
 ### Changed
 
 - Open-source readiness: rewrote `README.md`, added `CODE_OF_CONDUCT.md`,

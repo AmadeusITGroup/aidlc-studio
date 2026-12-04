@@ -19,6 +19,8 @@ import { RuleLoader } from './services/ruleLoader';
 import { BunInstaller } from './services/bunInstaller';
 import { GitInstaller } from './services/gitInstaller';
 import { UpdateChecker } from './services/updateChecker';
+import { refreshToolPath } from './services/toolPath';
+import { INSTALLER_TERMINAL_NAME } from './services/installCommands';
 import { Intent } from './types';
 
 let stateManager: StateManager;
@@ -56,7 +58,11 @@ function activateInternal(context: vscode.ExtensionContext): void {
   // Track whether the extension is still active when the async restore finishes.
   let extensionActive = true;
   context.subscriptions.push({ dispose: () => { extensionActive = false; } });
-  const variantRestored = ruleLoader.restoreVariant().then((variant) => {
+  // The IDE's PATH is fixed when the app starts, and Reload Window keeps it:
+  // re-add install folders created since then (e.g. by the first setup), before
+  // anything probes `aidlc` or `bun`.
+  const log = (line: string) => outputChannel.appendLine(line);
+  const variantRestored = refreshToolPath(context, log).then(() => ruleLoader.restoreVariant()).then((variant) => {
     if (!extensionActive) { return; }
     updateChecker.setVariant(variant);
     outputChannel.appendLine(
@@ -121,10 +127,21 @@ function activateInternal(context: vscode.ExtensionContext): void {
   // Also syncs the active variant into updateChecker so version checks target
   // the correct repo for whichever variant was just installed.
   const reloadStatusAndViews = async () => {
+    await refreshToolPath(context, log);
     updateChecker.setVariant(ruleLoader.variant);
     await systemProvider.loadStatus(true);
     refreshAll();
   };
+
+  // The installer runs in its own terminal: pick its PATH changes up as soon as
+  // that terminal closes.
+  context.subscriptions.push(
+    vscode.window.onDidCloseTerminal((terminal) => {
+      if (terminal.name === INSTALLER_TERMINAL_NAME) {
+        void reloadStatusAndViews();
+      }
+    })
+  );
 
   // Register commands
   const setupCmd = new SetupCommand(ruleLoader, outputChannel, reloadStatusAndViews);
@@ -239,7 +256,7 @@ function activateInternal(context: vscode.ExtensionContext): void {
           await vscode.env.clipboard.writeText(chatCmd);
 
           vscode.window.showInformationMessage(
-            `Switched to "${intent.label}". Copied "${chatCmd}" to clipboard — paste in Kiro chat to sync the chat session.`,
+            `Switched to "${intent.label}". Copied "${chatCmd}" to clipboard — paste in the AI chat to sync the chat session.`,
             'OK'
           );
         } catch (error) {
@@ -443,6 +460,6 @@ async function checkSetupAndResume(
   if (action === 'Copy Continue Command') {
     const continueCmd = `/aidlc please continue the workflow for the "${state.intent.label}" intent${currentStage ? ` from stage ${currentStage.id} (${currentStage.name})` : ''}`;
     await vscode.env.clipboard.writeText(continueCmd);
-    vscode.window.showInformationMessage('Copied to clipboard. Paste in Kiro chat to continue.');
+    vscode.window.showInformationMessage('Copied to clipboard. Paste in the AI chat to continue.');
   }
 }
