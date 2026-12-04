@@ -3,7 +3,7 @@ import { RuleLoader, RepoAccessError } from '../services/ruleLoader';
 import { BunInstaller } from '../services/bunInstaller';
 import { VariantAccessChecker, isAccessGated } from '../services/variantAccessChecker';
 import { AidlcCli } from '../services/aidlcCli';
-import { AIDLC_VARIANTS, AidlcVariant, detectHostHarness, getVariant } from '../services/variants';
+import { AIDLC_VARIANTS, AidlcVariant, getVariant } from '../services/variants';
 import { amadeusInstallNextSteps, amadeusManualInstallHint } from '../services/installCommands';
 import { detectCliPresence } from '../services/cliPresence';
 import { harnessDisplayName } from '../services/harnessLayout';
@@ -31,20 +31,11 @@ export class SetupCommand {
       // Check if already configured
       const { configured: isConfigured, install } = await this.ruleLoader.workspaceInstall();
       if (isConfigured) {
-        const host = detectHostHarness();
         let summary = 'AIDLC is already installed in this workspace.';
         if (install) {
           const name = harnessDisplayName(install);
-          this.outputChannel.appendLine(`Existing AIDLC install detected: ${name} (harness "${install.harness}").`);
+          this.outputChannel.appendLine(`Existing AIDLC install detected: ${name}.`);
           summary = `AIDLC is already installed in this workspace for ${name}. Reinstall keeps ${name}.`;
-          if (install.harness !== host) {
-            // aidlc config refuses a second harness in one project (they share AGENTS.md).
-            summary += ` A project holds one harness, so the "${host}" harness cannot be added beside it; ` +
-              'to switch, remove the existing install first.';
-            this.outputChannel.appendLine(
-              `Note: this project uses "${install.harness}", not "${host}". Reinstall keeps "${install.harness}".`
-            );
-          }
         }
         const choice = await vscode.window.showWarningMessage(
           `${summary} What would you like to do?`,

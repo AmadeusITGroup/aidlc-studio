@@ -17,21 +17,17 @@ import { AidlcHarness, detectHostHarness } from './variants';
  */
 
 /**
- * What Studio still needs per harness. `engineDir` is only a default for a
- * project with nothing installed yet (a detected install reports its own);
- * `skillPath` is a last-resort signal for projects that predate the metadata.
+ * Each supported harness's engine dir: the folders to probe, and the default
+ * for a project with nothing installed yet.
  */
-export const HARNESS_LAYOUTS: Record<AidlcHarness, { engineDir: string; skillPath: string }> = {
-  'kiro-ide': { engineDir: '.kiro', skillPath: '.kiro/skills/aidlc/SKILL.md' },
-  kiro: { engineDir: '.kiro', skillPath: '.kiro/skills/aidlc/SKILL.md' },
-  copilot: { engineDir: '.aidlc', skillPath: '.github/skills/aidlc/SKILL.md' },
+export const HARNESS_LAYOUTS: Record<AidlcHarness, { engineDir: string }> = {
+  'kiro-ide': { engineDir: '.kiro' },
+  kiro: { engineDir: '.kiro' },
+  copilot: { engineDir: '.aidlc' },
 };
 
 /** Core's precedence when a project carries several engine dirs. */
 const HARNESS_PRECEDENCE = ['.claude', '.kiro', '.codex', '.cursor', '.aidlc'];
-
-/** Core's release version id pattern for the stamp's `frameworkVersion`. */
-const FRAMEWORK_VERSION = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-preview\.\d{8}\.[1-9]\d*)?$/;
 
 /** Workspace-relative memory dir every install writes into the workspace shell. */
 export const WORKSPACE_MEMORY_DIR = 'aidlc/spaces/default/memory';
@@ -42,8 +38,6 @@ export interface InstalledHarness {
   engineDir: string;
   /** Display name from `harness.json` (e.g. "GitHub Copilot"), when recorded. */
   productName: string | null;
-  /** The stamp's `frameworkVersion`, when the project has a stamp. */
-  frameworkVersion: string | null;
 }
 
 export interface WorkspaceInstall {
@@ -93,9 +87,12 @@ async function readRecord(workspaceUri: vscode.Uri, relPath: string): Promise<Re
   }
 }
 
-interface Identity { distribution: string; legacy: boolean; frameworkVersion: string | null }
+interface Identity { distribution: string; legacy: boolean }
 
-/** Core's harnessIdentity (non-strict) for one engine dir. Never throws. */
+/**
+ * Core's harnessIdentity (non-strict) for one engine dir, minus its check of
+ * the stamp's version format, which Studio does not use. Never throws.
+ */
 async function harnessIdentity(workspaceUri: vscode.Uri, engineDir: string): Promise<Identity | null> {
   const stamp = await readRecord(workspaceUri, `${engineDir}/tools/data/aidlc-stamp.json`);
   const marker = stamp !== undefined ? stamp : await readRecord(workspaceUri, `${engineDir}/tools/data/harness.json`);
@@ -107,11 +104,7 @@ async function harnessIdentity(workspaceUri: vscode.Uri, engineDir: string): Pro
     || typeof distribution !== 'string' || !/^[a-z0-9][a-z0-9-]*$/.test(distribution)) {
     return null;
   }
-  const frameworkVersion = marker.frameworkVersion;
-  if (stamp !== undefined && (typeof frameworkVersion !== 'string' || !FRAMEWORK_VERSION.test(frameworkVersion))) {
-    return null;
-  }
-  return { distribution, legacy, frameworkVersion: typeof frameworkVersion === 'string' ? frameworkVersion : null };
+  return { distribution, legacy };
 }
 
 /** The harness owning `engineDir` when only the layout is known: the host's if it uses that dir. */
@@ -124,8 +117,7 @@ function layoutHarness(engineDir: string, host: AidlcHarness): AidlcHarness {
  * The AI-DLC install in this workspace, or null. Engine dirs are probed in
  * core's precedence; among supported installs the host IDE's harness wins,
  * then the first found (core's choice). A legacy marker (no schemaVersion)
- * only proves the layout, so its harness is resolved from the folder. With no
- * metadata at all, the `/aidlc` skill of a known layout is the last resort.
+ * only proves the layout, so its harness is resolved from the folder.
  * Never throws.
  */
 export async function detectInstall(
@@ -139,23 +131,14 @@ export async function detectInstall(
   for (const engineDir of engineDirs) {
     const id = await harnessIdentity(workspaceUri, engineDir);
     if (!id) { continue; }
+    // Legacy markers come from pre-2.8 dist/ trees, which the Custom variant's clone-and-copy install still copies.
     const harness = id.legacy ? layoutHarness(engineDir, host) : parseHarnessName(id.distribution);
     if (!harness || HARNESS_LAYOUTS[harness].engineDir !== engineDir) { continue; }
     const descriptor = await readRecord(workspaceUri, `${engineDir}/tools/data/harness.json`);
     const productName = typeof descriptor?.productName === 'string' ? descriptor.productName : null;
-    found.push({ harness, engineDir, productName, frameworkVersion: id.frameworkVersion });
+    found.push({ harness, engineDir, productName });
   }
-  if (found.length > 0) {
-    return found.find((f) => f.harness === host) ?? found[0];
-  }
-
-  const ordered = [host, ...(Object.keys(HARNESS_LAYOUTS) as AidlcHarness[])];
-  for (const harness of ordered) {
-    if (await exists(workspaceUri, HARNESS_LAYOUTS[harness].skillPath)) {
-      return { harness: layoutHarness(HARNESS_LAYOUTS[harness].engineDir, host), engineDir: HARNESS_LAYOUTS[harness].engineDir, productName: null, frameworkVersion: null };
-    }
-  }
-  return null;
+  return found.find((f) => f.harness === host) ?? found[0] ?? null;
 }
 
 /**

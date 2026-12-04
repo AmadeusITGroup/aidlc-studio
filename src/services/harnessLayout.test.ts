@@ -88,13 +88,13 @@ const realDescriptor = (h: AidlcHarness) =>
  */
 function project(
   harnesses: AidlcHarness[],
-  opts: { stamp?: string | null; descriptor?: string | null; memory?: boolean; skill?: boolean } = {}
+  opts: { stamp?: string | null; descriptor?: string | null; memory?: boolean } = {}
 ): vscodeTypes.Uri {
   const root = mkdtempSync(join(tmpdir(), 'aidlc-studio-'));
   roots.push(root);
   for (const h of harnesses) {
     const { engine, skill } = LAYOUT[h];
-    if (opts.skill !== false) { write(root, skill, '# aidlc\n'); }
+    write(root, skill, '# aidlc\n');
     write(root, `${engine}/tools/aidlc-version.ts`, `export const AIDLC_VERSION = "2.10.0-${h}";\n`);
     write(root, `${engine}/tools/aidlc-utility.ts`, '');
     write(root, `${engine}/tools/data/stage-graph.json`, JSON.stringify([
@@ -149,25 +149,18 @@ describe('detectInstalledHarness', () => {
     expect(await detectInstalledHarness(ws)).toBe('kiro');
   });
 
-  it('a broken stamp does not fall back to harness.json (core rule); the skill layout decides', async () => {
-    Object.assign(host, HOSTS.kiro);
-    expect(await detectInstalledHarness(project(['kiro'], { stamp: '{not json' }))).toBe('kiro-ide');
-    expect(await detectInstalledHarness(project(['kiro'], { stamp: '{not json', skill: false }))).toBeNull();
+  it('a broken stamp does not fall back to harness.json (core rule)', async () => {
+    expect(await detectInstalledHarness(project(['kiro'], { stamp: '{not json' }))).toBeNull();
   });
 
   it('rejects metadata whose harnessDir is not its folder', async () => {
     const bad = JSON.stringify({ schemaVersion: 1, distribution: 'copilot', harnessDir: '.kiro', frameworkVersion: '2.10.0' });
-    expect(await detectInstalledHarness(project(['copilot'], { stamp: bad, skill: false }))).toBeNull();
-  });
-
-  it('rejects a stamp without a release frameworkVersion', async () => {
-    const bad = JSON.stringify({ schemaVersion: 1, distribution: 'copilot', harnessDir: '.aidlc', frameworkVersion: 'latest' });
-    expect(await detectInstalledHarness(project(['copilot'], { stamp: bad, skill: false }))).toBeNull();
+    expect(await detectInstalledHarness(project(['copilot'], { stamp: bad }))).toBeNull();
   });
 
   it('ignores an opencode install, which shares .aidlc with copilot', async () => {
     const opencode = JSON.stringify({ schemaVersion: 1, distribution: 'opencode', harnessDir: '.aidlc', frameworkVersion: '2.10.0' });
-    expect(await detectInstalledHarness(project(['copilot'], { stamp: opencode, descriptor: null, skill: false }))).toBeNull();
+    expect(await detectInstalledHarness(project(['copilot'], { stamp: opencode, descriptor: null }))).toBeNull();
   });
 
   it('a legacy harness.json (no schemaVersion) proves the layout; the host picks within it', async () => {
@@ -177,13 +170,13 @@ describe('detectInstalledHarness', () => {
     expect(await detectInstalledHarness(ws)).toBe('kiro-ide');
   });
 
-  it('falls back to the skill layout for a project without metadata', async () => {
-    expect(await detectInstalledHarness(project(['copilot'], { stamp: null, descriptor: null }))).toBe('copilot');
+  it('finds nothing without metadata, even with the /aidlc skill present', async () => {
+    expect(await detectInstalledHarness(project(['copilot'], { stamp: null, descriptor: null }))).toBeNull();
   });
 
-  it('reports the engine dir, product name and framework version', async () => {
+  it('reports the engine dir and product name', async () => {
     expect(await detectInstall(project(['copilot']))).toEqual({
-      harness: 'copilot', engineDir: '.aidlc', productName: 'GitHub Copilot', frameworkVersion: '2.10.0',
+      harness: 'copilot', engineDir: '.aidlc', productName: 'GitHub Copilot',
     });
   });
 
@@ -259,7 +252,7 @@ describe('no hardcoded .kiro paths outside harnessLayout.ts', () => {
   // Every engine-dir path must come from harnessLayout (detectInstall /
   // resolveEngineDir). Remaining literals are Kiro-only on purpose.
   const ALLOWED: Record<string, number> = {
-    'services/harnessLayout.ts': 5, // the layout table and core's engine-dir precedence
+    'services/harnessLayout.ts': 3, // the layout table and core's engine-dir precedence
     'services/ruleLoader.ts': 3, // legacy aidlc-utility.ts heuristic + legacy dist/.kiro copy (Kiro-only)
     'commands/openReference.ts': 1, // Kiro steering file (no copilot equivalent)
     'views/systemProvider.ts': 1, // setup tooltip text naming both layouts

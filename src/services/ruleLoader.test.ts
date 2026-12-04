@@ -67,6 +67,13 @@ vi.mock('./shell', () => ({
 import { RuleLoader } from './ruleLoader';
 import { getVariant } from './variants';
 
+/** The projection stamp `aidlc config` writes into an engine dir (core 2.8+). */
+function stamp(distribution: string, harnessDir: string): void {
+  diskFiles.set(`/ws/${harnessDir}/tools/data/aidlc-stamp.json`, JSON.stringify({
+    schemaVersion: 1, distribution, harnessDir, frameworkVersion: '2.10.0',
+  }));
+}
+
 function makeContext() {
   return {
     workspaceState: {
@@ -101,8 +108,9 @@ afterEach(() => {
 });
 
 describe('isWorkspaceConfigured', () => {
-  it('returns true when the clone-copy layout exists', async () => {
+  it('returns true when the clone-copy layout exists (pre-2.8 dist: legacy harness.json, no stamp)', async () => {
     existingPaths.add('/ws/.kiro/skills/aidlc/SKILL.md');
+    diskFiles.set('/ws/.kiro/tools/data/harness.json', JSON.stringify({ harnessDir: '.kiro', rulesSubdir: 'steering' }));
     existingPaths.add('/ws/aidlc/spaces/default/memory');
     const loader = new RuleLoader(makeContext());
     expect(await loader.isWorkspaceConfigured()).toBe(true);
@@ -110,6 +118,7 @@ describe('isWorkspaceConfigured', () => {
 
   it('returns true for a copilot install (.github/skills + .aidlc engine)', async () => {
     existingPaths.add('/ws/.github/skills/aidlc/SKILL.md');
+    stamp('copilot', '.aidlc');
     existingPaths.add('/ws/aidlc/spaces/default/memory');
     const loader = new RuleLoader(makeContext());
     expect(await loader.isWorkspaceConfigured()).toBe(true);
@@ -259,6 +268,7 @@ describe('workspace update (README: aidlc config --dry-run, then aidlc config)',
   it("apply retries with the project's installed harness, not the host's", async () => {
     // Host is Kiro (mock appName), but the project was configured for copilot.
     existingPaths.add('/ws/.github/skills/aidlc/SKILL.md');
+    stamp('copilot', '.aidlc');
     diskFiles.set('/ws/.aidlc/tools/data/aidlc-stamp.json', JSON.stringify({ schemaVersion: 1, distribution: 'copilot', harnessDir: '.aidlc', frameworkVersion: '2.10.0' }));
     const seen: string[] = [];
     shellRun = async (c) => {
@@ -276,6 +286,7 @@ describe('workspace update (README: aidlc config --dry-run, then aidlc config)',
     // A Kiro-only (custom fork) variant over a copilot project: fall back to
     // the host-resolved harness instead of passing an unsupported one.
     existingPaths.add('/ws/.github/skills/aidlc/SKILL.md');
+    stamp('copilot', '.aidlc');
     const kiroOnly = { ...getVariant('aws'), id: 'custom', supportedHarnesses: ['kiro-ide', 'kiro'] } as ReturnType<typeof getVariant>;
     const seen: string[] = [];
     shellRun = async (c) => {
@@ -293,6 +304,7 @@ describe('workspace update (README: aidlc config --dry-run, then aidlc config)',
     // Host is Kiro (mock appName) but the project is a copilot install:
     // core would refuse kiro-ide beside it, so reconfigure copilot.
     existingPaths.add('/ws/.github/skills/aidlc/SKILL.md');
+    stamp('copilot', '.aidlc');
     const seen: string[] = [];
     shellRun = async (c) => { seen.push(c); return { stdout: 'done', stderr: '' }; };
     const loader = new RuleLoader(makeContext());
@@ -344,6 +356,7 @@ describe('restoreVariant', () => {
 
   it('does not take an AWS copilot project for Amadeus (core ships aidlc-utility.ts too)', async () => {
     existingPaths.add('/ws/.github/skills/aidlc/SKILL.md');
+    stamp('copilot', '.aidlc');
     existingPaths.add('/ws/.aidlc/tools/aidlc-utility.ts');
     const loader = new RuleLoader(makeContext());
     const variant = await loader.restoreVariant();
