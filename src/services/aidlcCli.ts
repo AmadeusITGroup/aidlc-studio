@@ -10,6 +10,7 @@ import {
   formatDoctorChecks,
   parseDoctorOutput,
 } from './doctorParser';
+import { publishDoctorResult } from './doctorStatus';
 
 const execAsync = promisify(exec);
 
@@ -85,6 +86,7 @@ export class AidlcCli {
     } else if (result.stdout) {
       this.outputChannel.appendLine(result.stdout);
     }
+    publishDoctorResult(parsed);
     return parsed;
   }
 
