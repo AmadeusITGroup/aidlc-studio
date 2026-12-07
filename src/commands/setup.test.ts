@@ -75,6 +75,7 @@ vi.mock('../services/variantAccessChecker', () => ({
 }));
 
 import { SetupCommand } from './setup';
+import { AidlcConfigStoppedError } from '../services/ruleLoader';
 
 // Captures appended output lines so tests can assert the LOUD fallback log.
 const logLines: string[] = [];
@@ -93,6 +94,8 @@ function makeRuleLoader(opts: {
   configured?: boolean;
   install?: { engineDir: string; harness: string | null; productName: string | null } | null;
   configureThrows?: boolean;
+  /** The CLI's own refusal line, thrown as an AidlcConfigStoppedError. */
+  configureRefuses?: string;
   nativeThrows?: boolean;
   amadeusThrows?: boolean;
 } = {}) {
@@ -105,6 +108,7 @@ function makeRuleLoader(opts: {
     configureWorkspaceForVariant: async () => {
       calls.push('configureWorkspaceForVariant');
       if (opts.configureThrows) { throw new Error('config failed'); }
+      if (opts.configureRefuses) { throw new AidlcConfigStoppedError(opts.configureRefuses); }
     },
     installViaNativeInstaller: async () => {
       calls.push('installViaNativeInstaller');
@@ -169,6 +173,21 @@ describe('SetupCommand — CLI-first branching', () => {
     // The fall-through must be LOUD and explicit (why + that it's the legacy path).
     expect(logLines.some((l) => l.includes('[AIDLC fallback]') && /CLI-first/i.test(l))).toBe(true);
     expect(logLines.some((l) => /legacy repo-clone\/dist-copy/i.test(l))).toBe(true);
+  });
+
+  it('CLI PRESENT but config REFUSES (several harnesses): shows the CLI line, never reruns the installer', async () => {
+    cliPresent = true;
+    detectedVariantId = 'aws'; // would fall back to the native installer
+    const several = 'multiple project harnesses are present; pass one --harness <name>';
+    const loader = makeRuleLoader({ configureRefuses: several });
+    const cmd = new SetupCommand(loader, makeOutputChannel(), async () => undefined);
+
+    await cmd.execute();
+
+    expect(calls).toContain('configureWorkspaceForVariant');
+    expect(calls).not.toContain('installViaNativeInstaller');
+    expect(warnings).toContain(several);
+    expect(logLines.some((l) => l.includes('[AIDLC fallback]'))).toBe(false);
   });
 
   it('CLI ABSENT: shows the picker and bootstraps the chosen variant CLI', async () => {

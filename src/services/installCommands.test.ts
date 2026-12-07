@@ -7,7 +7,7 @@ import {
   buildAmadeusInstallerTerminal,
   buildNativeInstallCommand,
   buildRepoInstallerCommand,
-  configNewerReleaseLine,
+  configRefusalLine,
   configStoppedOnPurpose,
   doctorReportsInteractiveOnlyPath,
   reportsConfigConflict,
@@ -166,14 +166,21 @@ describe('doctor / config output classifiers', () => {
     expect(reportsConfigConflict(undefined)).toBe(false);
   });
 
-  it('extracts the newer-release refusal line (core 2.11.5+) and counts it as a stop', () => {
-    const line =
+  it('extracts the line of each refusal `aidlc config` explains itself, and counts it as a stop', () => {
+    const newer =
       'Nothing changed: this project was set up with AI-DLC 2.11.5, and this computer is on 2.11.4. ' +
       'To carry on: `aidlc update --version 2.11.5`, then `aidlc config --yes` in this project.';
-    expect(configNewerReleaseLine(`Command failed: aidlc config --yes\n${line}\r\n`)).toBe(line);
-    expect(configNewerReleaseLine('nothing to change')).toBeNull();
-    expect(configNewerReleaseLine(undefined)).toBeNull();
-    expect(configStoppedOnPurpose(line)).toBe(true);
+    expect(configRefusalLine(`Command failed: aidlc config --yes\n${newer}\r\n`)).toBe(newer);
+    // As the CLI prints a usage refusal (2.10.0, exit 2): an `error:` line, then a `fix:` line.
+    const several = 'multiple project harnesses are present; pass one --harness <name>';
+    expect(configRefusalLine(`error: ${several}\nfix: aidlc config --harness <name>\n`)).toBe(several);
+    expect(configRefusalLine('error: project uses kiro-ide; refusing copilot')).toBe('project uses kiro-ide; refusing copilot');
+    expect(configRefusalLine('error: `aidlc config models` requires an installed project harness; run `aidlc config` first'))
+      .toBe('`aidlc config models` requires an installed project harness; run `aidlc config` first');
+    expect(configRefusalLine('nothing to change')).toBeNull();
+    expect(configRefusalLine(undefined)).toBeNull();
+    expect(configStoppedOnPurpose(newer)).toBe(true);
+    expect(configStoppedOnPurpose(several)).toBe(true);
     expect(configStoppedOnPurpose('1 conflict: .kiro/x edited locally')).toBe(true);
     expect(configStoppedOnPurpose('missing required option --harness')).toBe(false);
   });

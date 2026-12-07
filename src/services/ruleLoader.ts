@@ -8,7 +8,7 @@ import {
   buildAmadeusInstallerTerminal,
   buildNativeInstallCommand,
   buildRepoInstallerCommand,
-  configNewerReleaseLine,
+  configRefusalLine,
   configStoppedOnPurpose,
   doctorReportsInteractiveOnlyPath,
   reportsConfigConflict,
@@ -48,10 +48,11 @@ export class RepoAccessError extends Error {
 }
 
 /**
- * Thrown when `aidlc config` stopped on purpose and named the next step
- * itself: since core 2.11.5, a project set up with a newer AI-DLC than this
- * computer has (`Nothing changed: ... To carry on: ...`, exit 5). The message
- * is the CLI's own line, to show the user as-is; no retry can help.
+ * Thrown when `aidlc config` refused on purpose and said why itself (see
+ * configRefusalLine): e.g. a project with several harnesses, or (core
+ * 2.11.5+) one set up with a newer AI-DLC than this computer has. The
+ * message is the CLI's own line, to show the user as-is; no retry, other
+ * binary or installer rerun can help.
  */
 export class AidlcConfigStoppedError extends Error {
   constructor(message: string) {
@@ -60,10 +61,17 @@ export class AidlcConfigStoppedError extends Error {
   }
 }
 
-/** A failed command's message plus the stdout its error carries (Shell attaches it). */
-function failureOutput(error: Error): string {
-  const stdout = (error as { stdout?: unknown }).stdout;
-  return typeof stdout === 'string' ? `${error.message}\n${stdout}` : error.message;
+/**
+ * What a failed command printed (stderr, then stdout, which Shell attaches to
+ * its errors); the error message when it carries neither.
+ */
+function cliOutput(error: Error): string {
+  const { stdout, stderr } = error as { stdout?: unknown; stderr?: unknown };
+  const printed = [stderr, stdout]
+    .filter((text): text is string => typeof text === 'string' && text.trim() !== '')
+    .map((text) => text.trim())
+    .join('\n');
+  return printed || error.message;
 }
 
 export class RuleLoader {
@@ -132,8 +140,10 @@ export class RuleLoader {
     }
 
     // 3. File heuristic: the bun tool entry point marks an Amadeus/custom clone.
-    //    Kiro layout only: core ships aidlc-utility.ts with every harness, so
-    //    checking `.aidlc/` would flag every AWS copilot project.
+    //    A weak guess: core ships aidlc-utility.ts in every harness's engine
+    //    dir, AWS Kiro installs included, so with no install metadata and no
+    //    saved variant an AWS Kiro project is taken for Amadeus. Only `.kiro/`
+    //    is checked, so AWS copilot projects (`.aidlc/`) at least are not.
     const workspaceFolder = vscode.workspace.workspaceFolders?.[0];
     if (workspaceFolder) {
       const bunToolUri = vscode.Uri.joinPath(
@@ -406,11 +416,11 @@ export class RuleLoader {
   /**
    * Run `aidlc <args>` in the workspace, trying each resolved binary in turn.
    * Streams to the output channel and resolves with the combined output.
-   * When `aidlc config` stopped on purpose (a conflict report, or a project
-   * set up with a newer AI-DLC) every candidate would stop the same way, so
-   * it is thrown at once: the newer-release refusal as an
-   * AidlcConfigStoppedError carrying the CLI's own line. Otherwise the last
-   * error is thrown once all candidates fail.
+   * When `aidlc config` stopped on purpose (a conflict report, or a refusal
+   * it explains itself) every candidate would stop the same way, so it is
+   * thrown at once: a refusal as an AidlcConfigStoppedError carrying the
+   * CLI's own line. Otherwise the last error is thrown once all candidates
+   * fail.
    */
   private async runAidlcCommand(workspaceUri: vscode.Uri, args: string, timeout = 60000): Promise<string> {
     let lastError = new Error(`aidlc ${args} could not run.`);
@@ -425,10 +435,10 @@ export class RuleLoader {
         lastError = e instanceof Error ? e : new Error(String(e));
         this.outputChannel?.appendLine(`aidlc ${args} failed with ${binExpr}: ${lastError.message}`);
         // The refusal line is on stdout, which the error message may not carry.
-        const output = failureOutput(lastError);
+        const output = `${lastError.message}\n${cliOutput(lastError)}`;
         if (configStoppedOnPurpose(output)) {
-          const newerRelease = configNewerReleaseLine(output);
-          throw newerRelease ? new AidlcConfigStoppedError(newerRelease) : lastError;
+          const refusal = configRefusalLine(output);
+          throw refusal ? new AidlcConfigStoppedError(refusal) : lastError;
         }
       }
     }
@@ -486,8 +496,9 @@ export class RuleLoader {
   /**
    * Run `aidlc config --yes`, with `--harness <harness>` for a new project
    * only (see configureProject), resolving the binary by absolute path first.
-   * If nothing works, surface a clear manual-step error; a refusal the CLI
-   * explains itself (AidlcConfigStoppedError) is passed on as-is.
+   * A refusal the CLI explains itself (AidlcConfigStoppedError) is passed on
+   * as-is; any other failure gives a manual-step error carrying what the CLI
+   * printed.
    */
   private async runAidlcConfig(workspaceUri: vscode.Uri, harness?: AidlcHarness): Promise<void> {
     const configArgs = harness ? `config --harness ${harness} --yes` : 'config --yes';
@@ -514,13 +525,14 @@ export class RuleLoader {
           'You may need to move or merge your existing AGENTS.md first.'
         );
       }
-    }
 
-    throw new Error(
-      `AIDLC installed but "aidlc ${configArgs}" could not run. ` +
-      'Open a new terminal in your project and run it manually:\n' +
-      `  aidlc ${configArgs}`
-    );
+      throw new Error(
+        `AIDLC installed but "aidlc ${configArgs}" could not run:\n` +
+        `${e instanceof Error ? cliOutput(e) : msg}\n` +
+        'Open a new terminal in your project and run it manually:\n' +
+        `  aidlc ${configArgs}`
+      );
+    }
   }
 
   /**

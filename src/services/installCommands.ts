@@ -150,23 +150,40 @@ export function reportsConfigConflict(text: string | undefined): boolean {
 }
 
 /**
- * The line `aidlc config` (core 2.11.5+) prints, with exit 5, when this
- * project was set up with a newer AI-DLC than this computer has:
- * `Nothing changed: this project was set up with AI-DLC <release>, and this
- * computer is on <yours>. To carry on: ...`. Returns that line, or null.
+ * Refusals `aidlc config` explains itself, each matched on its own line:
+ *  - a project set up with a newer AI-DLC than this computer has (core
+ *    2.11.5+, exit 5): `Nothing changed: this project was set up with AI-DLC
+ *    <release>, and this computer is on <yours>. To carry on: ...`;
+ *  - a project with several harnesses: `... pass one --harness <name>`;
+ *  - a harness the project does not use: `project uses <h>; refusing <name>`;
+ *  - a section run before setup: `... requires an installed project harness`.
  */
-export function configNewerReleaseLine(text: string | undefined): string | null {
-  const match = (text ?? '').match(/Nothing changed:[^\r\n]*/);
-  return match ? match[0].trim() : null;
+const CONFIG_REFUSALS = [
+  /Nothing changed:[^\r\n]*/,
+  /[^\r\n]*pass one --harness[^\r\n]*/,
+  /[^\r\n]*; refusing [^\r\n]*/,
+  /[^\r\n]*requires an installed project harness[^\r\n]*/,
+];
+
+/**
+ * The CLI's own line for a refusal `aidlc config` explains itself (see
+ * CONFIG_REFUSALS), without its `error:` prefix; null when there is none.
+ */
+export function configRefusalLine(text: string | undefined): string | null {
+  for (const refusal of CONFIG_REFUSALS) {
+    const match = (text ?? '').match(refusal);
+    if (match) { return match[0].trim().replace(/^error:\s*/i, ''); }
+  }
+  return null;
 }
 
 /**
  * True when `aidlc config` stopped on purpose and said what to do next: a
- * file conflict, or a project set up with a newer AI-DLC. Retrying with
- * another binary or with `--harness` cannot help.
+ * file conflict, or a refusal it explains itself (configRefusalLine).
+ * Retrying with another binary, with `--harness` or the installer cannot help.
  */
 export function configStoppedOnPurpose(text: string | undefined): boolean {
-  return reportsConfigConflict(text) || configNewerReleaseLine(text) !== null;
+  return reportsConfigConflict(text) || configRefusalLine(text) !== null;
 }
 
 /**

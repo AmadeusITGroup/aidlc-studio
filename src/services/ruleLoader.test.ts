@@ -297,7 +297,7 @@ describe('workspace update (README: aidlc config --dry-run, then aidlc config)',
   });
 });
 
-describe('aidlc config refusal on a project set up by a newer AI-DLC (core 2.11.5+)', () => {
+describe('aidlc config refusals the CLI explains itself (newer AI-DLC, several harnesses)', () => {
   const ws = { path: '/ws', fsPath: '/ws' } as unknown as import('vscode').Uri;
   const refusal =
     'Nothing changed: this project was set up with AI-DLC 2.11.5, and this computer is on 2.11.4. ' +
@@ -339,6 +339,33 @@ describe('aidlc config refusal on a project set up by a newer AI-DLC (core 2.11.
     shellRun = async (c) => { throw execFailure(c); };
     const loader = new RuleLoader(makeContext());
     await expect(loader.previewWorkspaceUpdate(ws)).rejects.toThrow(new AidlcConfigStoppedError(refusal));
+  });
+
+  it('configure of a project with several harnesses surfaces the CLI line, trying one binary only', async () => {
+    stamp('copilot', '.aidlc');
+    const several = 'multiple project harnesses are present; pass one --harness <name>';
+    const seen: string[] = [];
+    // As the CLI prints it (exit 2): on stdout, an `error:` line, then a `fix:` line.
+    shellRun = async (c) => {
+      seen.push(c);
+      throw Object.assign(new Error(`Command failed: ${c}\n`), {
+        code: 2, stdout: `error: ${several}\nfix: aidlc config --harness <name>\n`, stderr: '',
+      });
+    };
+    const loader = new RuleLoader(makeContext());
+    const error = await loader.configureWorkspaceForVariant(ws, getVariant('aws')).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(AidlcConfigStoppedError);
+    expect((error as Error).message).toBe(several);
+    expect(seen).toEqual([expect.stringMatching(/config --yes$/)]);
+  });
+
+  it('any other config failure keeps what the CLI printed in the manual-step error', async () => {
+    shellRun = async (c) => {
+      throw Object.assign(new Error(`Command failed: ${c}\n`), { code: 1, stdout: '', stderr: 'error: disk full\n' });
+    };
+    const loader = new RuleLoader(makeContext());
+    await expect(loader.configureWorkspaceForVariant(ws, getVariant('aws')))
+      .rejects.toThrow(/could not run:\nerror: disk full\nOpen a new terminal/);
   });
 });
 
