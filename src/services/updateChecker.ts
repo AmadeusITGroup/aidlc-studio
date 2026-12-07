@@ -5,7 +5,7 @@ import { aidlcBinaryCandidates, amadeusManualInstallHint } from './installComman
 import { readAidlcInstall } from './aidlcInstallReader';
 import { detectCliPresence } from './cliPresence';
 import { readRepoAidlcVersion } from './repoVersionReader';
-import { isAidlcInstalledInWorkspace } from './harnessLayout';
+import { detectWorkspaceInstall } from './harnessLayout';
 import { RuleLoader } from './ruleLoader';
 
 export interface VersionInfo {
@@ -285,8 +285,12 @@ export class UpdateChecker {
   async checkWorkspaceState(): Promise<WorkspaceUpdateState> {
     const workspaceUri = vscode.workspace.workspaceFolders?.[0]?.uri;
 
-    const configured = workspaceUri ? await isAidlcInstalledInWorkspace(workspaceUri) : false;
-    const workspaceVersion = workspaceUri ? await readRepoAidlcVersion(workspaceUri) : null;
+    // One detection for both answers: configured, and where the version file lives.
+    const workspaceInstall = workspaceUri ? await detectWorkspaceInstall(workspaceUri) : null;
+    const configured = workspaceInstall?.configured ?? false;
+    const workspaceVersion = workspaceUri
+      ? await readRepoAidlcVersion(workspaceUri, workspaceInstall?.install?.engineDir)
+      : null;
 
     const presence = await detectCliPresence().catch(() => null);
     const cliPresent = presence?.present ?? false;

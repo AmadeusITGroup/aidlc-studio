@@ -42,17 +42,14 @@ vi.mock('child_process', async (importOriginal) => ({
 }));
 
 import type * as vscodeTypes from 'vscode';
-import {
-  detectInstall,
-  detectInstalledHarness,
-  isAidlcInstalledInWorkspace,
-  parseHarnessName,
-  resolveEngineDir,
-} from './harnessLayout';
+import { detectInstall, detectWorkspaceInstall, installMatchesHost, resolveEngineDir } from './harnessLayout';
 import { readRepoAidlcVersion } from './repoVersionReader';
 import { AidlcCli } from './aidlcCli';
 import { GraphDataCollector } from './graphDataCollector';
 import type { AidlcHarness } from './variants';
+
+/** True when AI-DLC is installed and the workspace shell is present. */
+const configuredIn = async (ws: vscodeTypes.Uri) => (await detectWorkspaceInstall(ws)).configured;
 
 const HOSTS = {
   vscode: { appName: 'Visual Studio Code', uriScheme: 'vscode' },
@@ -118,96 +115,85 @@ afterEach(() => {
   for (const r of roots.splice(0)) { rmSync(r, { recursive: true, force: true }); }
 });
 
-describe('parseHarnessName', () => {
-  it('accepts only harnesses Studio supports', () => {
-    expect(parseHarnessName('copilot')).toBe('copilot');
-    expect(parseHarnessName('kiro')).toBe('kiro');
-    expect(parseHarnessName('opencode')).toBeNull();
-    expect(parseHarnessName('constructor')).toBeNull();
-    expect(parseHarnessName(undefined)).toBeNull();
-  });
-});
-
-describe('detectInstalledHarness', () => {
-  it.each(['copilot', 'kiro-ide', 'kiro'] as const)('detects a %s project from its metadata', async (h) => {
-    expect(await detectInstalledHarness(project([h]))).toBe(h);
+describe('detectInstall', () => {
+  it.each(['copilot', 'kiro-ide', 'kiro'] as const)('finds a %s project: engine dir, harness id, product name', async (h) => {
+    expect(await detectInstall(project([h])))
+      .toEqual({ engineDir: LAYOUT[h].engine, harness: h, productName: LAYOUT[h].product });
   });
 
-  it.each(Object.keys(HOSTS) as (keyof typeof HOSTS)[])('detects a copilot project in %s', async (name) => {
+  it("reads the harness id from the stamp first (written at install), then harness.json", async () => {
+    const descriptorSays = (h: AidlcHarness) => JSON.stringify({ schemaVersion: 1, distribution: h, harnessDir: '.kiro' });
+    expect((await detectInstall(project(['kiro'], { descriptor: descriptorSays('kiro-ide') })))?.harness).toBe('kiro');
+    expect((await detectInstall(project(['kiro'], { stamp: null, descriptor: descriptorSays('kiro') })))?.harness).toBe('kiro');
+  });
+
+  it.each(Object.keys(HOSTS) as (keyof typeof HOSTS)[])('finds a copilot project in %s', async (name) => {
     Object.assign(host, HOSTS[name]);
-    expect(await detectInstalledHarness(project(['copilot']))).toBe('copilot');
+    expect((await detectInstall(project(['copilot'])))?.engineDir).toBe('.aidlc');
   });
 
-  it('the stamp wins over harness.json, as in core', async () => {
-    // Stamp says kiro, harness.json says kiro-ide: core trusts the stamp.
-    const ws = project(['kiro'], { descriptor: realDescriptor('kiro-ide') });
-    expect(await detectInstalledHarness(ws)).toBe('kiro');
+  it('an aidlc-stamp.json alone marks the install (no product name)', async () => {
+    expect(await detectInstall(project(['kiro'], { descriptor: null })))
+      .toEqual({ engineDir: '.kiro', harness: 'kiro', productName: null });
   });
 
-  it('reads harness.json `distribution` when there is no stamp', async () => {
-    const ws = project(['kiro'], { stamp: null, descriptor: JSON.stringify({ schemaVersion: 1, distribution: 'kiro', harnessDir: '.kiro' }) });
-    expect(await detectInstalledHarness(ws)).toBe('kiro');
-  });
-
-  it('a broken stamp does not fall back to harness.json (core rule)', async () => {
-    expect(await detectInstalledHarness(project(['kiro'], { stamp: '{not json' }))).toBeNull();
-  });
-
-  it('rejects metadata whose harnessDir is not its folder', async () => {
-    const bad = JSON.stringify({ schemaVersion: 1, distribution: 'copilot', harnessDir: '.kiro', frameworkVersion: '2.10.0' });
-    expect(await detectInstalledHarness(project(['copilot'], { stamp: bad }))).toBeNull();
-  });
-
-  it('ignores an opencode install, which shares .aidlc with copilot', async () => {
-    const opencode = JSON.stringify({ schemaVersion: 1, distribution: 'opencode', harnessDir: '.aidlc', frameworkVersion: '2.10.0' });
-    expect(await detectInstalledHarness(project(['copilot'], { stamp: opencode, descriptor: null }))).toBeNull();
-  });
-
-  it('a legacy harness.json (no schemaVersion) proves the layout; the host picks within it', async () => {
+  it('a harness.json alone marks the install, legacy (pre-2.8) shape included', async () => {
     const legacy = JSON.stringify({ harnessDir: '.kiro', rulesSubdir: 'rules' });
-    const ws = project(['kiro-ide'], { stamp: null, descriptor: legacy });
-    Object.assign(host, HOSTS.kiro);
-    expect(await detectInstalledHarness(ws)).toBe('kiro-ide');
+    expect(await detectInstall(project(['kiro-ide'], { stamp: null, descriptor: legacy })))
+      .toEqual({ engineDir: '.kiro', harness: null, productName: null });
   });
 
   it('finds nothing without metadata, even with the /aidlc skill present', async () => {
-    expect(await detectInstalledHarness(project(['copilot'], { stamp: null, descriptor: null }))).toBeNull();
+    expect(await detectInstall(project(['copilot'], { stamp: null, descriptor: null }))).toBeNull();
   });
 
-  it('reports the engine dir and product name', async () => {
-    expect(await detectInstall(project(['copilot']))).toEqual({
-      harness: 'copilot', engineDir: '.aidlc', productName: 'GitHub Copilot',
-    });
-  });
-
-  it("prefers the host IDE's harness when both engine dirs carry metadata", async () => {
+  it("prefers the host IDE's engine dir when both carry metadata", async () => {
     const ws = project(['kiro', 'copilot']);
     Object.assign(host, HOSTS.insiders);
-    expect(await detectInstalledHarness(ws)).toBe('copilot');
+    expect((await detectInstall(ws))?.engineDir).toBe('.aidlc');
     Object.assign(host, HOSTS.kiro);
-    expect(await detectInstalledHarness(ws)).toBe('kiro');
+    expect((await detectInstall(ws))?.engineDir).toBe('.kiro');
   });
 
   it('returns null for a project without AI-DLC', async () => {
-    expect(await detectInstalledHarness(project([]))).toBeNull();
+    expect(await detectInstall(project([]))).toBeNull();
   });
 });
 
-describe('isAidlcInstalledInWorkspace', () => {
+describe('installMatchesHost', () => {
+  const install = (engineDir: string, harness: string | null) => ({ engineDir, harness, productName: null });
+
+  it("matches the host IDE's harness by the recorded id", () => {
+    expect(installMatchesHost(install('.aidlc', 'copilot'), 'copilot')).toBe(true);
+    expect(installMatchesHost(install('.kiro', 'kiro-ide'), 'kiro-ide')).toBe(true);
+    expect(installMatchesHost(install('.aidlc', 'copilot'), 'kiro-ide')).toBe(false);
+    expect(installMatchesHost(install('.kiro', 'kiro-ide'), 'copilot')).toBe(false);
+    // Kiro CLI V2 shares .kiro with Kiro IDE but is another harness.
+    expect(installMatchesHost(install('.kiro', 'kiro'), 'kiro-ide')).toBe(false);
+    expect(installMatchesHost(install('.aidlc', 'opencode'), 'copilot')).toBe(false);
+  });
+
+  it('matches by engine dir when no id is recorded', () => {
+    expect(installMatchesHost(install('.kiro', null), 'kiro-ide')).toBe(true);
+    expect(installMatchesHost(install('.kiro', null), 'copilot')).toBe(false);
+  });
+});
+
+describe('detectWorkspaceInstall', () => {
   it('is true for a copilot project, whatever the host', async () => {
     const ws = project(['copilot']);
     for (const h of Object.values(HOSTS)) {
       Object.assign(host, h);
-      expect(await isAidlcInstalledInWorkspace(ws)).toBe(true);
+      expect(await configuredIn(ws)).toBe(true);
     }
   });
 
   it('is false without the workspace shell memory dir', async () => {
-    expect(await isAidlcInstalledInWorkspace(project(['copilot'], { memory: false }))).toBe(false);
+    expect(await configuredIn(project(['copilot'], { memory: false }))).toBe(false);
   });
 
   it('is false for an empty folder', async () => {
-    expect(await isAidlcInstalledInWorkspace(project([], { memory: false }))).toBe(false);
+    expect(await configuredIn(project([], { memory: false }))).toBe(false);
   });
 });
 
@@ -238,13 +224,22 @@ describe('readers follow the installed harness', () => {
     expect(graph?.nodes.map((n) => n.slug)).toEqual(['copilot-stage']);
   });
 
-  it('AidlcCli doctor runs the bun tool from .aidlc/tools for copilot', async () => {
+  const out = { appendLine: () => undefined } as unknown as vscodeTypes.OutputChannel;
+
+  it("AidlcCli doctor runs `aidlc doctor` in 'native' mode, though core ships aidlc-utility.ts", async () => {
     const ws = project(['copilot']);
-    const out = { appendLine: () => undefined } as unknown as vscodeTypes.OutputChannel;
-    const result = await new AidlcCli(out, ws).doctor('auto');
+    const result = await new AidlcCli(out, ws).doctor('native');
     expect(result.passed).toBe(true);
     expect(execCalls).toHaveLength(1);
-    expect(execCalls[0]).toContain(join(ws.fsPath, '.aidlc', 'tools', 'aidlc-utility.ts'));
+    expect(execCalls[0]).toMatch(/aidlc"? "doctor"$/);
+    expect(execCalls[0]).not.toContain('aidlc-utility.ts');
+  });
+
+  it("AidlcCli doctor runs <engineDir>/tools/aidlc-utility.ts in 'bun-tool' mode", async () => {
+    const ws = project(['copilot']);
+    const result = await new AidlcCli(out, ws).doctor('bun-tool');
+    expect(result.passed).toBe(true);
+    expect(execCalls).toEqual([`bun "${join(ws.fsPath, '.aidlc', 'tools', 'aidlc-utility.ts')}" "doctor"`]);
   });
 });
 
@@ -252,7 +247,7 @@ describe('no hardcoded .kiro paths outside harnessLayout.ts', () => {
   // Every engine-dir path must come from harnessLayout (detectInstall /
   // resolveEngineDir). Remaining literals are Kiro-only on purpose.
   const ALLOWED: Record<string, number> = {
-    'services/harnessLayout.ts': 3, // the layout table and core's engine-dir precedence
+    'services/harnessLayout.ts': 2, // the engine-dir table (kiro-ide and kiro)
     'services/ruleLoader.ts': 3, // legacy aidlc-utility.ts heuristic + legacy dist/.kiro copy (Kiro-only)
     'commands/openReference.ts': 1, // Kiro steering file (no copilot equivalent)
     'views/systemProvider.ts': 1, // setup tooltip text naming both layouts
@@ -282,16 +277,23 @@ describe('no hardcoded .kiro paths outside harnessLayout.ts', () => {
 // Opt-in end to end check against the real CLI: AIDLC_E2E=1 npx vitest --run
 // src/services/harnessLayout.test.ts (needs `aidlc` on PATH).
 describe.skipIf(process.env.AIDLC_E2E !== '1')('real `aidlc config` output', () => {
-  it.each(['copilot', 'kiro-ide', 'kiro'] as const)('detects a project configured with --harness %s', async (h) => {
+  // The two names Studio passes for a new project, which every release accepts.
+  it.each(['copilot', 'kiro-ide'] as const)('detects a project configured with --harness %s', async (h) => {
     const ws = project([], { memory: false });
     // Windows: `aidlc` has no .exe extension, so it only resolves through a shell.
     const run = { cwd: ws.fsPath, stdio: 'ignore' as const, shell: process.platform === 'win32' };
+    const distribution = () =>
+      JSON.parse(readFileSync(join(ws.fsPath, LAYOUT[h].engine, 'tools', 'data', 'aidlc-stamp.json'), 'utf-8')).distribution;
     execFileSync('git', ['init', '-q'], run);
     execFileSync('aidlc', ['config', '--harness', h, '--yes'], run);
     Object.assign(host, h === 'copilot' ? HOSTS.insiders : HOSTS.kiro);
-    expect(await detectInstalledHarness(ws)).toBe(h);
-    expect(await isAidlcInstalledInWorkspace(ws)).toBe(true);
+    expect(await detectInstall(ws)).toMatchObject({ engineDir: LAYOUT[h].engine, harness: h });
+    expect(await configuredIn(ws)).toBe(true);
     expect(await resolveEngineDir(ws)).toBe(LAYOUT[h].engine);
     expect(await readRepoAidlcVersion(ws)).toMatch(/^\d+\.\d+\.\d+/);
+    // Reinstall/update run plain `aidlc config --yes`: the CLI keeps the harness.
+    expect(distribution()).toBe(h);
+    execFileSync('aidlc', ['config', '--yes'], run);
+    expect(distribution()).toBe(h);
   }, 120_000);
 });

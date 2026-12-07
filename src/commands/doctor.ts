@@ -1,12 +1,18 @@
 import * as vscode from 'vscode';
 import { AidlcCli } from '../services/aidlcCli';
 import { BunInstaller } from '../services/bunInstaller';
+import { RuleLoader } from '../services/ruleLoader';
 
 export class DoctorCommand {
-  constructor(private readonly outputChannel: vscode.OutputChannel) {}
+  constructor(
+    private readonly ruleLoader: RuleLoader,
+    private readonly outputChannel: vscode.OutputChannel
+  ) {}
 
   /**
-   * Run /aidlc --doctor
+   * Run /aidlc --doctor with the command the active variant's doctorMode
+   * names, as setup does: `aidlc doctor` ('native'), or the Bun tool
+   * ('bun-tool'), which is the only mode that needs bun.
    */
   async execute(): Promise<void> {
     const workspaceFolder = vscode.workspace.workspaceFolders?.[0];
@@ -19,20 +25,22 @@ export class DoctorCommand {
     this.outputChannel.appendLine('');
     this.outputChannel.appendLine('=== /aidlc --doctor ===');
 
-    // Pre-check: is bun available?
-    const bunInstaller = new BunInstaller(this.outputChannel);
-    const bunCheck = await bunInstaller.check();
-    if (!bunCheck.installed) {
-      this.outputChannel.appendLine('✗ bun not found — cannot run doctor');
-      vscode.window.showErrorMessage(
-        'bun is required to run /aidlc --doctor. Install it first.',
-        'Install bun'
-      ).then((action) => {
-        if (action === 'Install bun') {
-          bunInstaller.install();
-        }
-      });
-      return;
+    const mode = this.ruleLoader.variant.doctorMode;
+    if (mode === 'bun-tool') {
+      const bunInstaller = new BunInstaller(this.outputChannel);
+      const bunCheck = await bunInstaller.check();
+      if (!bunCheck.installed) {
+        this.outputChannel.appendLine('✗ bun not found — cannot run doctor');
+        vscode.window.showErrorMessage(
+          'bun is required to run /aidlc --doctor. Install it first.',
+          'Install bun'
+        ).then((action) => {
+          if (action === 'Install bun') {
+            bunInstaller.install();
+          }
+        });
+        return;
+      }
     }
 
     const cli = new AidlcCli(this.outputChannel, workspaceFolder.uri);
@@ -44,7 +52,7 @@ export class DoctorCommand {
         cancellable: false,
       },
       async () => {
-        const result = await cli.doctor();
+        const result = await cli.doctor(mode);
 
         this.outputChannel.appendLine('');
         if (result.passed) {

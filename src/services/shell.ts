@@ -120,7 +120,8 @@ export class Shell {
    * Use this for long-running installer commands where live progress matters.
    *
    * Resolves with { stdout, stderr } (full accumulated text) on exit code 0.
-   * Rejects with an Error whose message includes stderr on non-zero exit.
+   * Rejects with an Error whose message includes stderr on non-zero exit and
+   * which carries `stdout`, `stderr` and `code`, like child_process.exec's.
    */
   static runStreaming(
     command: string,
@@ -184,8 +185,9 @@ export class Shell {
           if (code === 0 || code === null) {
             resolve({ stdout, stderr });
           } else {
-            reject(new Error(
-              stderr.trim() || stdout.trim() || `Command failed with exit code ${code}`
+            reject(Object.assign(
+              new Error(stderr.trim() || stdout.trim() || `Command failed with exit code ${code}`),
+              { stdout, stderr, code }
             ));
           }
         });

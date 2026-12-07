@@ -128,7 +128,7 @@ function activateInternal(context: vscode.ExtensionContext): void {
 
   // Register commands
   const setupCmd = new SetupCommand(ruleLoader, outputChannel, reloadStatusAndViews);
-  const doctorCmd = new DoctorCommand(outputChannel);
+  const doctorCmd = new DoctorCommand(ruleLoader, outputChannel);
   const updateCmd = new UpdateCommand(updateChecker, outputChannel, ruleLoader);
   const startCmd = new StartWorkflowCommand(stateManager, outputChannel);
   const resumeCmd = new ResumeWorkflowCommand(stateManager, outputChannel);

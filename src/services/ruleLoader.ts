@@ -8,11 +8,19 @@ import {
   buildAmadeusInstallerTerminal,
   buildNativeInstallCommand,
   buildRepoInstallerCommand,
+  configNewerReleaseLine,
+  configStoppedOnPurpose,
   doctorReportsInteractiveOnlyPath,
   reportsConfigConflict,
 } from './installCommands';
 import { readAidlcInstall } from './aidlcInstallReader';
-import { detectInstalledHarness, detectWorkspaceInstall, WorkspaceInstall } from './harnessLayout';
+import {
+  detectInstall,
+  detectWorkspaceInstall,
+  harnessDisplayName,
+  installMatchesHost,
+  WorkspaceInstall,
+} from './harnessLayout';
 import { classifyVariant } from './variantDetector';
 import {
   applyPathExport,
@@ -37,6 +45,25 @@ export class RepoAccessError extends Error {
     super(message);
     this.name = 'RepoAccessError';
   }
+}
+
+/**
+ * Thrown when `aidlc config` stopped on purpose and named the next step
+ * itself: since core 2.11.5, a project set up with a newer AI-DLC than this
+ * computer has (`Nothing changed: ... To carry on: ...`, exit 5). The message
+ * is the CLI's own line, to show the user as-is; no retry can help.
+ */
+export class AidlcConfigStoppedError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'AidlcConfigStoppedError';
+  }
+}
+
+/** A failed command's message plus the stdout its error carries (Shell attaches it). */
+function failureOutput(error: Error): string {
+  const stdout = (error as { stdout?: unknown }).stdout;
+  return typeof stdout === 'string' ? `${error.message}\n${stdout}` : error.message;
 }
 
 export class RuleLoader {
@@ -158,11 +185,9 @@ export class RuleLoader {
   /**
    * Install the AWS variant using its official native release installer.
    * Issues the upstream one-liner directly (no temp-file download/run dance):
-   * Windows `irm <url> | iex`, Unix `curl -fsSL <url> | sh`. Then runs
-   * `aidlc config --harness <harness>` with the project's installed harness,
-   * or for a new project the host IDE's (kiro-ide in Kiro, copilot in VS
-   * Code); see resolveWorkspaceHarness. The installed runtime needs
-   * neither git nor bun.
+   * Windows `irm <url> | iex`, Unix `curl -fsSL <url> | sh`. Then configures
+   * the project with `aidlc config` (see configureProject). The installed
+   * runtime needs neither git nor bun.
    */
   async installViaNativeInstaller(workspaceUri: vscode.Uri): Promise<void> {
     const variant = this.activeVariant;
@@ -185,14 +210,7 @@ export class RuleLoader {
       await Shell.run(installCmd, { timeout: 180000, cwd: workspaceUri.fsPath });
     }
 
-    const { harness, fellBack } = await this.resolveWorkspaceHarness(workspaceUri, variant);
-    if (fellBack) {
-      this.outputChannel?.appendLine(
-        `Note: ${variant.label} does not provide a harness for this IDE; installing "${harness}" instead.`
-      );
-    }
-    this.outputChannel?.appendLine(`Configuring harness (aidlc config --harness ${harness})...`);
-    await this.runAidlcConfig(workspaceUri, harness);
+    await this.configureProject(workspaceUri, variant);
     // PATH for hook shells is handled after doctor (see fixHookShellPath):
     // `aidlc config runtime` first, the rc-file writer only as a fallback.
   }
@@ -284,12 +302,8 @@ export class RuleLoader {
 
   /**
    * CLI-FIRST workspace configuration. When the `aidlc` CLI is already present
-   * on the machine, configuring THIS project is just `aidlc config --harness
-   * <h> --yes` — no clone, no dist-copy, no installer run. The harness is
-   * the project's installed one when the variant ships it, otherwise the host
-   * IDE's clamped to the variant (resolveWorkspaceHarness), and the call
-   * reuses runAidlcConfig verbatim (absolute-path binary
-   * resolution + config-conflict handling).
+   * on the machine, configuring THIS project is just `aidlc config` (see
+   * configureProject) — no clone, no dist-copy, no installer run.
    *
    * Used by both setup (CLI-present branch) and workspace update. Throws on
    * failure so the caller can fall back to the clone/dist path.
@@ -298,35 +312,38 @@ export class RuleLoader {
     workspaceUri: vscode.Uri,
     variant: AidlcVariant
   ): Promise<void> {
-    const { harness, fellBack } = await this.resolveWorkspaceHarness(workspaceUri, variant);
-    if (fellBack) {
-      this.outputChannel?.appendLine(
-        `Note: ${variant.label} does not provide a harness for this IDE; configuring "${harness}" instead.`
-      );
-    }
-    this.outputChannel?.appendLine(
-      `Configuring workspace with the installed aidlc CLI (aidlc config --harness ${harness})...`
-    );
-    await this.runAidlcConfig(workspaceUri, harness);
+    this.outputChannel?.appendLine('Configuring workspace with the installed aidlc CLI...');
+    await this.configureProject(workspaceUri, variant);
     // PATH for hook shells is handled after doctor (see fixHookShellPath).
   }
 
   /**
-   * The harness `aidlc config` should use for this workspace: the one the
-   * project is already installed with when this variant ships it (a project
-   * holds one harness: core refuses to add copilot beside kiro-ide, since both
-   * own AGENTS.md), otherwise the host IDE's harness clamped to the variant
-   * (resolveHarness).
+   * `aidlc config` for this workspace. A project that is already installed is
+   * reconfigured without `--harness`, so the CLI keeps the harness the project
+   * records: Studio never has to name it, which matters because core refuses
+   * a second harness beside some (copilot beside kiro-ide) and, from 2.11.4,
+   * the name typed after `--harness` differs from the recorded id (`kiro` is
+   * Kiro IDE, `kiro-v2` Kiro CLI V2). A new project gets the host IDE's
+   * harness clamped to the variant (resolveHarness): kiro-ide or copilot,
+   * which every release accepts.
    */
-  async resolveWorkspaceHarness(
-    workspaceUri: vscode.Uri,
-    variant: AidlcVariant
-  ): Promise<{ harness: AidlcHarness; fellBack: boolean }> {
-    const installed = await detectInstalledHarness(workspaceUri);
-    if (installed && variant.supportedHarnesses.includes(installed)) {
-      return { harness: installed, fellBack: false };
+  private async configureProject(workspaceUri: vscode.Uri, variant: AidlcVariant): Promise<void> {
+    const install = await detectInstall(workspaceUri);
+    if (install) {
+      this.outputChannel?.appendLine(
+        `Keeping the project's existing ${harnessDisplayName(install)} install` +
+        (installMatchesHost(install) ? '.' : ', which does not match this editor.')
+      );
+      await this.runAidlcConfig(workspaceUri);
+      return;
     }
-    return resolveHarness(variant);
+    const { harness, fellBack } = resolveHarness(variant);
+    if (fellBack) {
+      this.outputChannel?.appendLine(
+        `Note: ${variant.label} does not provide a harness for this IDE; using "${harness}" instead.`
+      );
+    }
+    await this.runAidlcConfig(workspaceUri, harness);
   }
 
   /**
@@ -389,8 +406,11 @@ export class RuleLoader {
   /**
    * Run `aidlc <args>` in the workspace, trying each resolved binary in turn.
    * Streams to the output channel and resolves with the combined output.
-   * A conflict report is rethrown immediately (every candidate would hit the
-   * same one); otherwise the last error is thrown once all candidates fail.
+   * When `aidlc config` stopped on purpose (a conflict report, or a project
+   * set up with a newer AI-DLC) every candidate would stop the same way, so
+   * it is thrown at once: the newer-release refusal as an
+   * AidlcConfigStoppedError carrying the CLI's own line. Otherwise the last
+   * error is thrown once all candidates fail.
    */
   private async runAidlcCommand(workspaceUri: vscode.Uri, args: string, timeout = 60000): Promise<string> {
     let lastError = new Error(`aidlc ${args} could not run.`);
@@ -404,8 +424,11 @@ export class RuleLoader {
       } catch (e) {
         lastError = e instanceof Error ? e : new Error(String(e));
         this.outputChannel?.appendLine(`aidlc ${args} failed with ${binExpr}: ${lastError.message}`);
-        if (reportsConfigConflict(lastError.message)) {
-          throw lastError;
+        // The refusal line is on stdout, which the error message may not carry.
+        const output = failureOutput(lastError);
+        if (configStoppedOnPurpose(output)) {
+          const newerRelease = configNewerReleaseLine(output);
+          throw newerRelease ? new AidlcConfigStoppedError(newerRelease) : lastError;
         }
       }
     }
@@ -426,6 +449,9 @@ export class RuleLoader {
       const output = await this.runAidlcCommand(workspaceUri, 'config --dry-run');
       return { output, conflict: reportsConfigConflict(output) };
     } catch (e) {
+      if (e instanceof AidlcConfigStoppedError) {
+        throw e;
+      }
       const msg = e instanceof Error ? e.message : String(e);
       if (reportsConfigConflict(msg)) {
         return { output: msg, conflict: true };
@@ -435,43 +461,45 @@ export class RuleLoader {
   }
 
   /**
-   * UPDATE WORKSPACE, step 2: `aidlc config --yes` (the project is already
-   * configured, so no --harness is needed). Workflow records under aidlc/ are
-   * kept and locally edited files are reported as conflicts, not overwritten.
-   * If the CLI rejects the bare form, retry with resolveWorkspaceHarness: the
-   * project's installed harness when the variant ships it, else the host's.
+   * UPDATE WORKSPACE, step 2: `aidlc config --yes`. The project is already
+   * configured, so no --harness: the CLI keeps the project's harness. Workflow
+   * records under aidlc/ are kept and locally edited files are reported as
+   * conflicts, not overwritten. Any other refusal is passed on as the CLI
+   * gave it (e.g. a project with several harnesses, where the CLI asks which).
    */
-  async applyWorkspaceUpdate(workspaceUri: vscode.Uri, variant: AidlcVariant): Promise<void> {
+  async applyWorkspaceUpdate(workspaceUri: vscode.Uri): Promise<void> {
     this.outputChannel?.appendLine('Applying workspace update (aidlc config --yes)...');
     try {
       await this.runAidlcCommand(workspaceUri, 'config --yes');
-      return;
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
-      if (reportsConfigConflict(msg)) {
+      if (!(e instanceof AidlcConfigStoppedError) && reportsConfigConflict(msg)) {
         throw new Error(
           `aidlc config reported conflicts: ${msg}\n` +
           'Files you edited locally were left untouched. Review them, then run `aidlc config` again.'
         );
       }
-      const { harness } = await this.resolveWorkspaceHarness(workspaceUri, variant);
-      this.outputChannel?.appendLine(
-        `aidlc config --yes was rejected (${msg}). Retrying with --harness ${harness}...`
-      );
-      await this.runAidlcConfig(workspaceUri, harness);
+      throw e;
     }
   }
 
   /**
-   * Run `aidlc config --harness <harness> --yes`, resolving the binary by
-   * absolute path first. If nothing works, surface a clear manual-step error.
+   * Run `aidlc config --yes`, with `--harness <harness>` for a new project
+   * only (see configureProject), resolving the binary by absolute path first.
+   * If nothing works, surface a clear manual-step error; a refusal the CLI
+   * explains itself (AidlcConfigStoppedError) is passed on as-is.
    */
-  private async runAidlcConfig(workspaceUri: vscode.Uri, harness: string): Promise<void> {
+  private async runAidlcConfig(workspaceUri: vscode.Uri, harness?: AidlcHarness): Promise<void> {
+    const configArgs = harness ? `config --harness ${harness} --yes` : 'config --yes';
+    this.outputChannel?.appendLine(`Running aidlc ${configArgs}...`);
     try {
-      await this.runAidlcCommand(workspaceUri, `config --harness ${harness} --yes`);
-      this.outputChannel?.appendLine(`Configured harness ${harness}.`);
+      await this.runAidlcCommand(workspaceUri, configArgs);
+      this.outputChannel?.appendLine('Configured this project.');
       return;
     } catch (e) {
+      if (e instanceof AidlcConfigStoppedError) {
+        throw e;
+      }
       const msg = e instanceof Error ? e.message : String(e);
 
       // Exit code 4 = config conflict (e.g. existing AGENTS.md the installer
@@ -482,16 +510,16 @@ export class RuleLoader {
           'This happens when the workspace already has an AGENTS.md that is not managed by AIDLC. ' +
           'To fix: open a terminal in your project and run:\n' +
           '  aidlc config --dry-run --verbose   (to preview)\n' +
-          `  aidlc config --harness ${harness} --yes   (to apply)\n` +
+          `  aidlc ${configArgs}   (to apply)\n` +
           'You may need to move or merge your existing AGENTS.md first.'
         );
       }
     }
 
     throw new Error(
-      `AIDLC installed but "aidlc config --harness ${harness}" could not run. ` +
+      `AIDLC installed but "aidlc ${configArgs}" could not run. ` +
       'Open a new terminal in your project and run it manually:\n' +
-      `  aidlc config --harness ${harness} --yes`
+      `  aidlc ${configArgs}`
     );
   }
 
@@ -506,19 +534,19 @@ export class RuleLoader {
    * "Installed CLI" row (see UpdateChecker / aidlcInstallReader), so we do NOT
    * OR it in here.
    *
-   * Configured == an AI-DLC install identified the way core identifies it
-   * (the engine dir's `aidlc-stamp.json` / `harness.json`, see harnessLayout)
-   * plus the workspace shell memory dir. Every supported install path writes
-   * both, so requiring both is a reliable signal.
+   * Configured == an engine dir holding install metadata (`aidlc-stamp.json`
+   * or `harness.json`, see harnessLayout) plus the workspace shell memory
+   * dir. Every supported install path writes both, so requiring both is a
+   * reliable signal.
    */
   async isWorkspaceConfigured(): Promise<boolean> {
     return (await this.workspaceInstall()).configured;
   }
 
   /**
-   * The AI-DLC install in this workspace (harness, engine dir, product name),
-   * found the way core finds it (see harnessLayout), plus whether the project
-   * is configured. One detection for callers that need both.
+   * The AI-DLC install in this workspace (engine dir, product name; see
+   * harnessLayout), plus whether the project is configured. One detection for
+   * callers that need both.
    */
   async workspaceInstall(): Promise<WorkspaceInstall> {
     const workspaceFolder = vscode.workspace.workspaceFolders?.[0];

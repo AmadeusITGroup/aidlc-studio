@@ -91,7 +91,7 @@ function makeOutputChannel() {
  *  failures for the CLI-first / bootstrap paths to exercise the fallback. */
 function makeRuleLoader(opts: {
   configured?: boolean;
-  install?: { harness: string; engineDir: string; productName: string | null } | null;
+  install?: { engineDir: string; harness: string | null; productName: string | null } | null;
   configureThrows?: boolean;
   nativeThrows?: boolean;
   amadeusThrows?: boolean;
@@ -264,26 +264,50 @@ describe('SetupCommand — existing install', () => {
   it('names the detected harness and does not reinstall when the user cancels', async () => {
     cliPresent = true;
     const cmd = new SetupCommand(
-      makeRuleLoader({ configured: true, install: { harness: 'copilot', engineDir: '.aidlc', productName: 'GitHub Copilot' } }),
+      makeRuleLoader({ configured: true, install: { engineDir: '.aidlc', harness: 'copilot', productName: 'GitHub Copilot' } }),
       makeOutputChannel(),
       async () => undefined
     );
     await cmd.execute();
     expect(warnings[0]).toContain('already installed');
     expect(warnings[0]).toContain('for GitHub Copilot. Reinstall keeps GitHub Copilot.');
+    expect(warnings[0]).not.toContain('does not match');
     expect(logLines.some((l) => l.includes('Existing AIDLC install detected: GitHub Copilot.'))).toBe(true);
     expect(calls).not.toContain('configureWorkspaceForVariant');
   });
 
-  it("names the install by product name only, never this editor's harness", async () => {
+  // The mocked host is VS Code, whose harness is copilot.
+  it("warns when the install is not this editor's harness, naming it by product name only", async () => {
     cliPresent = true;
     const cmd = new SetupCommand(
-      makeRuleLoader({ configured: true, install: { harness: 'kiro-ide', engineDir: '.kiro', productName: 'Kiro IDE' } }),
+      makeRuleLoader({ configured: true, install: { engineDir: '.kiro', harness: 'kiro-ide', productName: 'Kiro IDE' } }),
       makeOutputChannel(),
       async () => undefined
     );
     await cmd.execute();
-    expect(warnings[0]).toContain('Reinstall keeps Kiro IDE.');
+    expect(warnings[0]).toContain('for Kiro IDE, which does not match this editor. Reinstall keeps Kiro IDE.');
     expect(warnings[0]).not.toMatch(/copilot|kiro-ide/);
+  });
+
+  it('warns on a partly set-up project of another harness, and keeps it', async () => {
+    cliPresent = true;
+    detectedVariantId = 'aws';
+    const cmd = new SetupCommand(
+      makeRuleLoader({ configured: false, install: { engineDir: '.kiro', harness: 'kiro', productName: 'Kiro CLI' } }),
+      makeOutputChannel(),
+      async () => undefined
+    );
+    await cmd.execute();
+    expect(warnings).toContain('This project is set up for Kiro CLI, which does not match this editor. Setup keeps Kiro CLI.');
+    expect(calls).toContain('configureWorkspaceForVariant');
+  });
+
+  it('does not warn about a new project', async () => {
+    cliPresent = true;
+    detectedVariantId = 'aws';
+    const cmd = new SetupCommand(makeRuleLoader(), makeOutputChannel(), async () => undefined);
+    await cmd.execute();
+    expect(warnings.some((w) => w.includes('does not match'))).toBe(false);
+    expect(calls).toContain('configureWorkspaceForVariant');
   });
 });

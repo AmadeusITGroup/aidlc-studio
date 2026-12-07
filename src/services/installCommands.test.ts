@@ -7,6 +7,8 @@ import {
   buildAmadeusInstallerTerminal,
   buildNativeInstallCommand,
   buildRepoInstallerCommand,
+  configNewerReleaseLine,
+  configStoppedOnPurpose,
   doctorReportsInteractiveOnlyPath,
   reportsConfigConflict,
 } from './installCommands';
@@ -162,6 +164,18 @@ describe('doctor / config output classifiers', () => {
     expect(reportsConfigConflict('2 conflicts: .kiro/x edited locally')).toBe(true);
     expect(reportsConfigConflict('nothing to change')).toBe(false);
     expect(reportsConfigConflict(undefined)).toBe(false);
+  });
+
+  it('extracts the newer-release refusal line (core 2.11.5+) and counts it as a stop', () => {
+    const line =
+      'Nothing changed: this project was set up with AI-DLC 2.11.5, and this computer is on 2.11.4. ' +
+      'To carry on: `aidlc update --version 2.11.5`, then `aidlc config --yes` in this project.';
+    expect(configNewerReleaseLine(`Command failed: aidlc config --yes\n${line}\r\n`)).toBe(line);
+    expect(configNewerReleaseLine('nothing to change')).toBeNull();
+    expect(configNewerReleaseLine(undefined)).toBeNull();
+    expect(configStoppedOnPurpose(line)).toBe(true);
+    expect(configStoppedOnPurpose('1 conflict: .kiro/x edited locally')).toBe(true);
+    expect(configStoppedOnPurpose('missing required option --harness')).toBe(false);
   });
 });
 

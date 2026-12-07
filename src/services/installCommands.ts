@@ -150,6 +150,26 @@ export function reportsConfigConflict(text: string | undefined): boolean {
 }
 
 /**
+ * The line `aidlc config` (core 2.11.5+) prints, with exit 5, when this
+ * project was set up with a newer AI-DLC than this computer has:
+ * `Nothing changed: this project was set up with AI-DLC <release>, and this
+ * computer is on <yours>. To carry on: ...`. Returns that line, or null.
+ */
+export function configNewerReleaseLine(text: string | undefined): string | null {
+  const match = (text ?? '').match(/Nothing changed:[^\r\n]*/);
+  return match ? match[0].trim() : null;
+}
+
+/**
+ * True when `aidlc config` stopped on purpose and said what to do next: a
+ * file conflict, or a project set up with a newer AI-DLC. Retrying with
+ * another binary or with `--harness` cannot help.
+ */
+export function configStoppedOnPurpose(text: string | undefined): boolean {
+  return reportsConfigConflict(text) || configNewerReleaseLine(text) !== null;
+}
+
+/**
  * Build the Amadeus official one-click repo-installer invocation for the given
  * platform. The script is a LOCAL file inside the cloned repo (not a remote
  * URL), so Windows runs it with `-File` and Unix invokes it with `sh`.

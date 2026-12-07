@@ -4,6 +4,7 @@ import { promisify } from 'util';
 import * as fs from 'fs';
 import { aidlcBinaryCandidates } from './installCommands';
 import { resolveEngineDir } from './harnessLayout';
+import type { DoctorMode } from './variants';
 
 const execAsync = promisify(exec);
 
@@ -56,23 +57,18 @@ export class AidlcCli {
   }
 
   /**
-   * Run the AI-DLC doctor health check, using the command that matches how the
-   * framework was installed — per each variant's official README:
+   * Run the AI-DLC doctor health check with the command the variant's
+   * `doctorMode` names (see DoctorMode):
    *
-   *  - AWS native install  -> `aidlc doctor` (native binary; a native install
-   *    runs everything through `aidlc` and does not call bun).
-   *  - Amadeus / custom clone-copy -> `bun <engineDir>/tools/aidlc-utility.ts doctor`
-   *    (there is no `aidlc` binary; the Bun tool is the entry point).
+   *  - 'native'   -> `aidlc doctor` (the CLI; needs no bun).
+   *  - 'bun-tool' -> `bun <engineDir>/tools/aidlc-utility.ts doctor` (custom
+   *    clone layouts with no `aidlc` binary).
    *
-   * When `mode` is omitted (e.g. the standalone Doctor command, which doesn't
-   * know the variant) we auto-detect: if the workspace has the Bun tool
-   * (<engineDir>/tools/aidlc-utility.ts) we use it; otherwise we use `aidlc doctor`.
+   * The mode comes from the variant, never from the files on disk: core ships
+   * `aidlc-utility.ts` in every harness's engine dir, CLI installs included.
    */
-  async doctor(mode: 'native' | 'bun-tool' | 'auto' = 'auto'): Promise<DoctorResult> {
-    const useNative = mode === 'native'
-      || (mode === 'auto' && !(await this.hasBunTool()));
-
-    const result = useNative
+  async doctor(mode: DoctorMode): Promise<DoctorResult> {
+    const result = mode === 'native'
       ? await this.runNativeAidlc(['doctor'])
       : await this.runTool('aidlc-utility.ts', ['doctor']);
 
@@ -250,21 +246,6 @@ export class AidlcCli {
   }
 
   // --- Private ---
-
-  /**
-   * True if this workspace has the Bun-based tool entry point
-   * (`<engineDir>/tools/aidlc-utility.ts`) of the installed harness.
-   */
-  private async hasBunTool(): Promise<boolean> {
-    try {
-      await vscode.workspace.fs.stat(
-        vscode.Uri.joinPath(await this.toolsDirUri(), 'aidlc-utility.ts')
-      );
-      return true;
-    } catch {
-      return false;
-    }
-  }
 
   /**
    * Resolve the native `aidlc` binary to invoke. Prefers the known install

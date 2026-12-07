@@ -1,12 +1,12 @@
 import * as vscode from 'vscode';
-import { RuleLoader, RepoAccessError } from '../services/ruleLoader';
+import { AidlcConfigStoppedError, RuleLoader, RepoAccessError } from '../services/ruleLoader';
 import { BunInstaller } from '../services/bunInstaller';
 import { VariantAccessChecker, isAccessGated } from '../services/variantAccessChecker';
 import { AidlcCli } from '../services/aidlcCli';
 import { AIDLC_VARIANTS, AidlcVariant, getVariant } from '../services/variants';
 import { amadeusInstallNextSteps, amadeusManualInstallHint } from '../services/installCommands';
 import { detectCliPresence } from '../services/cliPresence';
-import { harnessDisplayName } from '../services/harnessLayout';
+import { harnessDisplayName, installMatchesHost } from '../services/harnessLayout';
 
 export class SetupCommand {
   constructor(
@@ -28,15 +28,19 @@ export class SetupCommand {
     this.outputChannel.appendLine(`Target workspace: ${workspaceFolder.uri.fsPath}`);
 
     try {
-      // Check if already configured
+      // Check if already configured. An installed project keeps its harness
+      // (setup never switches it), with a warning when it is not this
+      // editor's; a new project gets this editor's (RuleLoader.configureProject).
       const { configured: isConfigured, install } = await this.ruleLoader.workspaceInstall();
+      const name = install ? harnessDisplayName(install) : null;
+      const setUpFor = install && !installMatchesHost(install) ? `${name}, which does not match this editor` : name;
+      if (setUpFor) {
+        this.outputChannel.appendLine(`Existing AIDLC install detected: ${setUpFor}.`);
+      }
       if (isConfigured) {
-        let summary = 'AIDLC is already installed in this workspace.';
-        if (install) {
-          const name = harnessDisplayName(install);
-          this.outputChannel.appendLine(`Existing AIDLC install detected: ${name}.`);
-          summary = `AIDLC is already installed in this workspace for ${name}. Reinstall keeps ${name}.`;
-        }
+        const summary = setUpFor
+          ? `AIDLC is already installed in this workspace for ${setUpFor}. Reinstall keeps ${name}.`
+          : 'AIDLC is already installed in this workspace.';
         const choice = await vscode.window.showWarningMessage(
           `${summary} What would you like to do?`,
           'Reinstall (overwrite)',
@@ -50,6 +54,9 @@ export class SetupCommand {
         if (choice !== 'Reinstall (overwrite)') {
           return;
         }
+      } else if (install && setUpFor !== name) {
+        // Set up partway (no workspace shell yet): setup completes it as is.
+        vscode.window.showWarningMessage(`This project is set up for ${setUpFor}. Setup keeps ${name}.`);
       }
 
       // CLI-FIRST decision point. Both AWS and Amadeus install a binary named
@@ -110,6 +117,15 @@ export class SetupCommand {
         return;
       }
 
+      // `aidlc config` changed nothing on purpose and said what to do next
+      // (e.g. `aidlc update --version <release>`): show its own words.
+      if (error instanceof AidlcConfigStoppedError) {
+        this.outputChannel.appendLine(`\nSetup stopped: ${message}`);
+        vscode.window.showWarningMessage(message);
+        await this.onStatusChange();
+        return;
+      }
+
       this.outputChannel.appendLine(`\nSetup failed: ${message}`);
       vscode.window.showErrorMessage(`AIDLC setup failed: ${message}`);
       // Still refresh so any partial state is reflected
@@ -158,6 +174,9 @@ export class SetupCommand {
           progress.report({ message: 'Running aidlc doctor...', increment: 50 });
           await this.runDoctor(workspaceUri);
         } catch (e) {
+          // `aidlc config` stopped on purpose and named the next step: neither
+          // the installer hint nor the clone fallback applies.
+          if (e instanceof AidlcConfigStoppedError) { throw e; }
           const msg = e instanceof Error ? e.message : String(e);
           if (variant.installMethod === 'amadeus-cli') {
             state.configured = false;
@@ -282,7 +301,8 @@ export class SetupCommand {
         } catch (e) {
           // A RepoAccessError is an access problem, not a path failure — let it
           // propagate to the friendly "no access" handler rather than clone.
-          if (e instanceof RepoAccessError) { throw e; }
+          // Same for a refusal `aidlc config` explains itself: no fallback helps.
+          if (e instanceof RepoAccessError || e instanceof AidlcConfigStoppedError) { throw e; }
           const msg = e instanceof Error ? e.message : String(e);
           this.outputChannel.appendLine(
             `[AIDLC fallback] CLI-first setup was attempted (no CLI was present, so the CLI ` +

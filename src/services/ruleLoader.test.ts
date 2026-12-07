@@ -64,14 +64,15 @@ vi.mock('./shell', () => ({
   },
 }));
 
-import { RuleLoader } from './ruleLoader';
+import { AidlcConfigStoppedError, RuleLoader } from './ruleLoader';
 import { getVariant } from './variants';
+import { aidlcBinaryCandidates } from './installCommands';
 
 /** The projection stamp `aidlc config` writes into an engine dir (core 2.8+). */
 function stamp(distribution: string, harnessDir: string): void {
-  diskFiles.set(`/ws/${harnessDir}/tools/data/aidlc-stamp.json`, JSON.stringify({
-    schemaVersion: 1, distribution, harnessDir, frameworkVersion: '2.10.0',
-  }));
+  const file = `/ws/${harnessDir}/tools/data/aidlc-stamp.json`;
+  existingPaths.add(file);
+  diskFiles.set(file, JSON.stringify({ schemaVersion: 1, distribution, harnessDir, frameworkVersion: '2.10.0' }));
 }
 
 function makeContext() {
@@ -124,18 +125,16 @@ describe('isWorkspaceConfigured', () => {
     expect(await loader.isWorkspaceConfigured()).toBe(true);
   });
 
-  it('workspaceInstall tells Kiro CLI from Kiro IDE through the project stamp', async () => {
+  it('workspaceInstall reports the engine dir and the product name harness.json records', async () => {
     existingPaths.add('/ws/aidlc/spaces/default/memory');
-    diskFiles.set('/ws/.kiro/tools/data/aidlc-stamp.json', JSON.stringify({
-      schemaVersion: 1, distribution: 'kiro', harnessDir: '.kiro', frameworkVersion: '2.10.0',
-    }));
+    stamp('kiro', '.kiro');
     diskFiles.set('/ws/.kiro/tools/data/harness.json', JSON.stringify({
       schemaVersion: 1, distribution: 'kiro', name: 'kiro', productName: 'Kiro CLI', harnessDir: '.kiro',
     }));
     const loader = new RuleLoader(makeContext());
     const { configured, install } = await loader.workspaceInstall();
     expect(configured).toBe(true);
-    expect(install).toMatchObject({ harness: 'kiro', engineDir: '.kiro', productName: 'Kiro CLI' });
+    expect(install).toEqual({ engineDir: '.kiro', harness: 'kiro', productName: 'Kiro CLI' });
   });
 
   it('returns FALSE when only a global binary exists but the workspace is empty', async () => {
@@ -247,70 +246,38 @@ describe('workspace update (README: aidlc config --dry-run, then aidlc config)',
     const seen: string[] = [];
     shellRun = async (c) => { seen.push(c); return { stdout: 'done', stderr: '' }; };
     const loader = new RuleLoader(makeContext());
-    await loader.applyWorkspaceUpdate(ws, getVariant('amadeus'));
+    await loader.applyWorkspaceUpdate(ws);
     expect(seen).toHaveLength(1);
     expect(seen[0]).toMatch(/config --yes$/);
     expect(seen[0]).not.toContain('--harness');
   });
 
-  it('apply falls back to the resolved harness when the CLI rejects the bare form', async () => {
+  it('apply passes on what the CLI says, never retrying with a --harness that could switch the project', async () => {
     const seen: string[] = [];
-    shellRun = async (c) => {
-      seen.push(c);
-      if (/config --yes$/.test(c)) { throw new Error('missing required option --harness'); }
-      return { stdout: 'done', stderr: '' };
-    };
+    const refusal = 'multiple project harnesses are present; pass one --harness <name>';
+    shellRun = async (c) => { seen.push(c); throw new Error(refusal); };
     const loader = new RuleLoader(makeContext());
-    await loader.applyWorkspaceUpdate(ws, getVariant('amadeus'));
-    expect(seen.some((c) => /config --harness (kiro-ide|copilot) --yes$/.test(c))).toBe(true);
+    await expect(loader.applyWorkspaceUpdate(ws)).rejects.toThrow(refusal);
+    expect(seen.some((c) => c.includes('--harness'))).toBe(false);
   });
 
-  it("apply retries with the project's installed harness, not the host's", async () => {
-    // Host is Kiro (mock appName), but the project was configured for copilot.
-    existingPaths.add('/ws/.github/skills/aidlc/SKILL.md');
-    stamp('copilot', '.aidlc');
-    diskFiles.set('/ws/.aidlc/tools/data/aidlc-stamp.json', JSON.stringify({ schemaVersion: 1, distribution: 'copilot', harnessDir: '.aidlc', frameworkVersion: '2.10.0' }));
-    const seen: string[] = [];
-    shellRun = async (c) => {
-      seen.push(c);
-      if (/config --yes$/.test(c)) { throw new Error('missing required option --harness'); }
-      return { stdout: 'done', stderr: '' };
-    };
-    const loader = new RuleLoader(makeContext());
-    await loader.applyWorkspaceUpdate(ws, getVariant('amadeus'));
-    expect(seen.some((c) => /config --harness copilot --yes$/.test(c))).toBe(true);
-    expect(seen.some((c) => /--harness kiro-ide/.test(c))).toBe(false);
-  });
-
-  it('apply ignores an installed harness the variant does not ship', async () => {
-    // A Kiro-only (custom fork) variant over a copilot project: fall back to
-    // the host-resolved harness instead of passing an unsupported one.
-    existingPaths.add('/ws/.github/skills/aidlc/SKILL.md');
-    stamp('copilot', '.aidlc');
-    const kiroOnly = { ...getVariant('aws'), id: 'custom', supportedHarnesses: ['kiro-ide', 'kiro'] } as ReturnType<typeof getVariant>;
-    const seen: string[] = [];
-    shellRun = async (c) => {
-      seen.push(c);
-      if (/config --yes$/.test(c)) { throw new Error('missing required option --harness'); }
-      return { stdout: 'done', stderr: '' };
-    };
-    const loader = new RuleLoader(makeContext());
-    await loader.applyWorkspaceUpdate(ws, kiroOnly);
-    expect(seen.some((c) => /config --harness kiro-ide --yes$/.test(c))).toBe(true);
-    expect(seen.some((c) => /--harness copilot/.test(c))).toBe(false);
-  });
-
-  it("reinstall (configureWorkspaceForVariant) keeps the project's harness, not the host's", async () => {
-    // Host is Kiro (mock appName) but the project is a copilot install:
-    // core would refuse kiro-ide beside it, so reconfigure copilot.
-    existingPaths.add('/ws/.github/skills/aidlc/SKILL.md');
-    stamp('copilot', '.aidlc');
+  // Host is Kiro (mock appName). An installed project, whichever harness,
+  // is reconfigured without --harness, so the CLI keeps it: a copilot
+  // project is not switched to kiro-ide, nor a Kiro CLI V2 one (id `kiro`,
+  // which a 2.11.4+ CLI would read as Kiro IDE if typed).
+  it.each([
+    ['copilot', '.aidlc'],
+    ['kiro', '.kiro'],
+    ['kiro-ide', '.kiro'],
+  ] as const)("reinstall (configureWorkspaceForVariant) of a %s project runs plain `config --yes`", async (id, dir) => {
+    stamp(id, dir);
     const seen: string[] = [];
     shellRun = async (c) => { seen.push(c); return { stdout: 'done', stderr: '' }; };
     const loader = new RuleLoader(makeContext());
     await loader.configureWorkspaceForVariant(ws, getVariant('amadeus'));
-    expect(seen.some((c) => /config --harness copilot --yes$/.test(c))).toBe(true);
-    expect(seen.some((c) => /--harness kiro-ide/.test(c))).toBe(false);
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).toMatch(/config --yes$/);
+    expect(seen[0]).not.toContain('--harness');
   });
 
   it('a new project is configured with the host harness', async () => {
@@ -325,8 +292,53 @@ describe('workspace update (README: aidlc config --dry-run, then aidlc config)',
     const seen: string[] = [];
     shellRun = async (c) => { seen.push(c); throw new Error('1 conflict: file edited locally'); };
     const loader = new RuleLoader(makeContext());
-    await expect(loader.applyWorkspaceUpdate(ws, getVariant('amadeus'))).rejects.toThrow(/conflicts/);
+    await expect(loader.applyWorkspaceUpdate(ws)).rejects.toThrow(/conflicts/);
     expect(seen).toHaveLength(1);
+  });
+});
+
+describe('aidlc config refusal on a project set up by a newer AI-DLC (core 2.11.5+)', () => {
+  const ws = { path: '/ws', fsPath: '/ws' } as unknown as import('vscode').Uri;
+  const refusal =
+    'Nothing changed: this project was set up with AI-DLC 2.11.5, and this computer is on 2.11.4. ' +
+    'To carry on: `aidlc update --version 2.11.5`, then `aidlc config --yes` in this project. ' +
+    'To take the project down to 2.11.4 instead: `aidlc config --pin 2.11.4 --yes` ' +
+    '(this pins the version for everyone on the project).';
+
+  beforeEach(() => {
+    // Two binaries to try (an absolute install path, then bare PATH), so a retry would show.
+    const home = process.env.USERPROFILE ?? process.env.HOME ?? '';
+    existingPaths.add(aidlcBinaryCandidates(process.platform, home)[0]);
+  });
+
+  /** child_process.exec's failure shape: the message names the command, stdout holds the line. */
+  const execFailure = (cmd: string) =>
+    Object.assign(new Error(`Command failed: ${cmd}\n`), { code: 5, stdout: `${refusal}\n`, stderr: '' });
+
+  it('apply surfaces the CLI line as-is, with no other binary and no --harness retry', async () => {
+    const seen: string[] = [];
+    shellRun = async (c) => { seen.push(c); throw execFailure(c); };
+    const loader = new RuleLoader(makeContext());
+    const error = await loader.applyWorkspaceUpdate(ws).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(AidlcConfigStoppedError);
+    expect((error as Error).message).toBe(refusal);
+    expect(seen).toHaveLength(1);
+    expect(seen.some((c) => c.includes('--harness'))).toBe(false);
+  });
+
+  it('configure surfaces it too, instead of "could not run"', async () => {
+    const seen: string[] = [];
+    // Shell.runStreaming's failure shape: the message is stdout when stderr is empty.
+    shellRun = async (c) => { seen.push(c); throw new Error(refusal); };
+    const loader = new RuleLoader(makeContext());
+    await expect(loader.configureWorkspaceForVariant(ws, getVariant('amadeus'))).rejects.toThrow(refusal);
+    expect(seen).toHaveLength(1);
+  });
+
+  it('the dry-run preview surfaces it as-is', async () => {
+    shellRun = async (c) => { throw execFailure(c); };
+    const loader = new RuleLoader(makeContext());
+    await expect(loader.previewWorkspaceUpdate(ws)).rejects.toThrow(new AidlcConfigStoppedError(refusal));
   });
 });
 

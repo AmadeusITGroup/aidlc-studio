@@ -176,7 +176,7 @@ export class SystemProvider implements vscode.TreeDataProvider<SystemItem> {
       );
       item.tooltip = new vscode.MarkdownString(
         '**AIDLC is installed.**\n\nThe framework (skills, tools, hooks, agents) is present in this workspace' +
-        (this.install ? ` for ${harnessDisplayName(this.install)} (\`${this.install.harness}\` harness)` : '') +
+        (this.install ? ` for ${harnessDisplayName(this.install)} (\`${this.install.engineDir}/\`)` : '') +
         '.\n\n`/aidlc` is available in the AI chat.\n\n*Click to reinstall.*'
       );
       item.command = { command: 'amadeus-aidlc.setup', title: 'Reinstall AIDLC' };

@@ -1,6 +1,6 @@
 import * as vscode from 'vscode';
 import { UpdateChecker } from '../services/updateChecker';
-import { RuleLoader, RepoAccessError } from '../services/ruleLoader';
+import { AidlcConfigStoppedError, RuleLoader, RepoAccessError } from '../services/ruleLoader';
 import { AidlcCli } from '../services/aidlcCli';
 import { detectCliPresence } from '../services/cliPresence';
 import { getVariant } from '../services/variants';
@@ -196,7 +196,7 @@ export class UpdateCommand {
         },
         async (progress) => {
           progress.report({ message: 'Running aidlc config...', increment: 50 });
-          await this.ruleLoader.applyWorkspaceUpdate(workspaceFolder.uri, variant);
+          await this.ruleLoader.applyWorkspaceUpdate(workspaceFolder.uri);
 
           // Post-op health check, same as setup (incl. the official
           // `aidlc config runtime` fix for an interactive-only PATH).
@@ -279,6 +279,13 @@ export class UpdateCommand {
         `You don't have access to "${error.variantLabel}". This version is restricted — ` +
         `make sure you're on the required network and signed in, or choose the open-source version instead.`
       );
+      return;
+    }
+
+    // `aidlc config` changed nothing on purpose and named the next step
+    // itself (e.g. `aidlc update --version <release>`): show its own words.
+    if (error instanceof AidlcConfigStoppedError) {
+      vscode.window.showWarningMessage(message);
       return;
     }
 

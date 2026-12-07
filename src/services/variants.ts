@@ -40,12 +40,19 @@ export type InstallMethod =
 export type DoctorMode = 'native' | 'bun-tool';
 
 /**
- * AI-DLC harness names. A harness is the IDE/agent integration the framework
- * is projected into. The two upstreams differ in what they support:
- * - AWS (awslabs/aidlc-workflows): claude, kiro, kiro-ide, codex, cursor,
- *   opencode, copilot. We use kiro-ide (Kiro) and copilot (VS Code).
- * - Amadeus (Amadeus-xDLC/amadeus-aidlc 2.10): kiro-ide (Kiro IDE), kiro
- *   (Kiro CLI) and copilot (GitHub Copilot in VS Code).
+ * AI-DLC harness ids, as a project stores them (the `distribution` in its
+ * `aidlc-stamp.json` / `harness.json`). A harness is the IDE/agent
+ * integration the framework is projected into. Studio supports:
+ * - kiro-ide: Kiro IDE (and Kiro CLI v3);
+ * - kiro: Kiro CLI V2;
+ * - copilot: GitHub Copilot in VS Code.
+ * The ids never change, but from core 2.11.4 the names typed after
+ * `aidlc config --harness` do: `kiro` (id kiro-ide), `kiro-v2` (id kiro) and
+ * `copilot`; `kiro-ide` is still accepted. Studio only passes `--harness`
+ * for a new project, with kiro-ide or copilot, which every release accepts;
+ * an installed project is reconfigured without it, so the CLI keeps its own.
+ * Core ships more harnesses (claude, codex, cursor, opencode) that Studio
+ * does not set up; which ones a variant installs is its supportedHarnesses.
  */
 export type AidlcHarness = 'kiro-ide' | 'kiro' | 'copilot';
 
@@ -63,8 +70,9 @@ export interface AidlcVariant {
   branch: string;
   distPath: string;
   /**
-   * Harnesses this variant actually ships. The first entry is the default
-   * fallback when the host IDE's harness isn't supported by the variant.
+   * Harnesses this variant actually ships, as stored harness ids. The first
+   * entry is the default fallback when the host IDE's harness isn't supported
+   * by the variant.
    */
   supportedHarnesses: AidlcHarness[];
 }
@@ -111,8 +119,10 @@ export const AIDLC_VARIANTS: AidlcVariant[] = [
     // to satisfy the shared AidlcVariant shape; the 'amadeus-cli' path never
     // reads it. (It is still live for the custom 'git-clone-copy' fork path.)
     distPath: 'dist/kiro-ide',
-    // README: kiro-ide (Kiro IDE), kiro (Kiro CLI), copilot (GitHub Copilot
-    // in VS Code). The first entry is the fallback for an unknown host.
+    // Stored harness ids: kiro-ide (Kiro IDE / Kiro CLI v3), kiro (Kiro CLI
+    // V2), copilot (GitHub Copilot in VS Code); a 2.11.4+ CLI types them
+    // kiro, kiro-v2, copilot (see AidlcHarness). The first entry is the
+    // fallback for an unknown host.
     supportedHarnesses: ['kiro-ide', 'kiro', 'copilot'],
   },
 ];
@@ -168,7 +178,7 @@ export function getDefaultVariant(): AidlcVariant {
 }
 
 /**
- * The harness that matches the host IDE this extension is running in:
+ * The harness id that matches the host IDE this extension is running in:
  * Kiro IDE -> "kiro-ide", VS Code (stable, Insiders, OSS builds) and any
  * other host -> "copilot".
  *
