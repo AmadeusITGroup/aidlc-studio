@@ -179,11 +179,24 @@ export class UpdateChecker {
       install?.currentVersion ?? (await this.getFullCurrentVersionFromBinary());
 
     let raw: string | null = null;
+    // `aidlc update --check` signals "update available" with exit code 5, which
+    // exec reports as a failure. Treat it as a successful check.
+    let exitSignalsUpdate = false;
+    let failureMsg = 'update --check failed';
     try {
       const res = await Shell.run(`${binExpr} update --check`, { timeout: 30000 });
       raw = `${res.stdout ?? ''}\n${res.stderr ?? ''}`;
     } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e);
+      const err = e as { code?: unknown; stdout?: unknown; stderr?: unknown };
+      if (err && err.code === UPDATE_AVAILABLE_EXIT_CODE) {
+        raw = `${String(err.stdout ?? '')}\n${String(err.stderr ?? '')}`;
+        exitSignalsUpdate = true;
+      } else {
+        failureMsg = e instanceof Error ? e.message : String(e);
+      }
+    }
+    if (raw === null) {
+      const msg = failureMsg;
       // The CLI check itself errored — surface it, treat latest as unknown.
       // Do NOT fall back to a feed/GitHub scrape (removed by design).
       this.outputChannel.appendLine(
@@ -211,7 +224,9 @@ export class UpdateChecker {
     // Decide update-available: prefer the CLI's explicit signal; when the CLI
     // only gave a latest token, compare it against current by PRECEDENCE.
     let updateAvailable: boolean;
-    if (parsed.updateAvailable !== null) {
+    if (exitSignalsUpdate) {
+      updateAvailable = true;
+    } else if (parsed.updateAvailable !== null) {
       updateAvailable = parsed.updateAvailable;
     } else if (
       parsed.latestVersion !== null &&
@@ -611,6 +626,9 @@ export class UpdateChecker {
   }
 }
 
+/** Exit code `aidlc update --check` uses to say "an update is available". */
+const UPDATE_AVAILABLE_EXIT_CODE = 5;
+
 /**
  * Result of tolerantly parsing `aidlc update --check` stdout.
  *  - updateAvailable: true/false when an explicit signal was found, else null.
@@ -667,7 +685,17 @@ export function parseCliUpdateCheck(raw: string): CliUpdateCheckResult {
     new RegExp(`(?:->|→|\\bto\\b)\\s*v?(${semver.source})`, 'i')
   );
   const firstMatch = text.match(new RegExp(`(${semver.source})`));
-  const latestVersion = arrowMatch ? arrowMatch[1] : firstMatch ? firstMatch[1] : null;
+  // `binary X, latest Y` style output: the token after "latest" is the target.
+  const latestMatch = text.match(
+    /\blatest\b[:\s]*v?(\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?)/i
+  );
+  const latestVersion = latestMatch
+    ? latestMatch[1]
+    : arrowMatch
+      ? arrowMatch[1]
+      : firstMatch
+        ? firstMatch[1]
+        : null;
 
   let updateAvailable: boolean | null = null;
   if (upToDate) {

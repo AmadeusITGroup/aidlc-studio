@@ -141,6 +141,26 @@ describe('UpdateChecker — CLI-first update check (`aidlc update --check`)', ()
     expect(info.updateAvailable).toBe(false);
   });
 
+  it('exit code 5 from `update --check` means update available, not an error', async () => {
+    shellRun = async (cmd) => {
+      forbidManualChecks(cmd);
+      if (cmd.includes('update --check')) {
+        throw Object.assign(new Error('Command failed'), {
+          code: 5,
+          stdout: 'binary 2.11.4, latest 2.11.5\n',
+          stderr: 'Downloaded version.json\n',
+        });
+      }
+      if (cmd.includes('--version')) { return { stdout: 'aidlc 2.11.4', stderr: '' }; }
+      throw new Error(`unexpected: ${cmd}`);
+    };
+    const checker = new UpdateChecker(makeChannel(), getVariant('aws'));
+    const info = await checker.checkForUpdates();
+    expect(info.currentVersion).toBe('2.11.4');
+    expect(info.latestVersion).toBe('2.11.5');
+    expect(info.updateAvailable).toBe(true);
+  });
+
   it('CLI check ERRORS → latest unknown, no fallback feed/GitHub scrape', async () => {
     shellRun = async (cmd) => {
       forbidManualChecks(cmd);
