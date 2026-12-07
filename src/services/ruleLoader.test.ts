@@ -369,6 +369,112 @@ describe('aidlc config refusals the CLI explains itself (newer AI-DLC, several h
   });
 });
 
+/** The config arguments of a recorded command, without the binary in front. */
+const configArgs = (cmd: string) => cmd.slice(cmd.indexOf('config'));
+
+/** Answer `--version` with `cliVersion` (null: no binary) and record every other command. */
+function fakeCli(cliVersion: string | null, fail?: (cmd: string) => Error | undefined): string[] {
+  const seen: string[] = [];
+  shellRun = async (c) => {
+    if (/--version$/.test(c)) {
+      if (cliVersion === null) { throw new Error('no binary'); }
+      return { stdout: `aidlc ${cliVersion}`, stderr: '' };
+    }
+    seen.push(configArgs(c));
+    const error = fail?.(c);
+    if (error) { throw error; }
+    return { stdout: 'done', stderr: '' };
+  };
+  return seen;
+}
+
+describe('a project with several harnesses (the CLI refuses plain `config` there)', () => {
+  const ws = { path: '/ws', fsPath: '/ws' } as unknown as import('vscode').Uri;
+
+  // Host is Kiro (mock appName), so its engine dir comes first.
+  it("reinstall refreshes each harness by name, this editor's first", async () => {
+    stamp('copilot', '.aidlc');
+    stamp('kiro-ide', '.kiro');
+    const seen = fakeCli('2.11.4');
+    await new RuleLoader(makeContext()).configureWorkspaceForVariant(ws, getVariant('aws'));
+    expect(seen).toEqual(['config --harness kiro-ide --yes', 'config --harness copilot --yes']);
+  });
+
+  it.each([
+    ['2.10.0', 'kiro'],
+    ['2.11.4', 'kiro-v2'],
+    ['2.11.5-preview.20261120.1', 'kiro-v2'],
+  ])('names Kiro CLI V2 for the CLI release (%s -> %s), never as Kiro IDE', async (cliVersion, name) => {
+    stamp('copilot', '.aidlc');
+    stamp('kiro', '.kiro');
+    const seen = fakeCli(cliVersion);
+    await new RuleLoader(makeContext()).configureWorkspaceForVariant(ws, getVariant('aws'));
+    expect(seen).toEqual([`config --harness ${name} --yes`, 'config --harness copilot --yes']);
+  });
+
+  it('stops with the commands to run when Kiro CLI V2 is installed and the CLI release is unknown', async () => {
+    stamp('copilot', '.aidlc');
+    stamp('kiro', '.kiro');
+    const seen = fakeCli(null);
+    const error = await new RuleLoader(makeContext()).configureWorkspaceForVariant(ws, getVariant('aws'))
+      .catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(AidlcConfigStoppedError);
+    expect((error as Error).message).toContain('aidlc config --harness <name> --yes');
+    expect(seen).toEqual([]);
+  });
+
+  it('update previews and applies each harness by name', async () => {
+    stamp('copilot', '.aidlc');
+    stamp('kiro-ide', '.kiro');
+    const seen = fakeCli('2.11.4');
+    const loader = new RuleLoader(makeContext());
+    const preview = await loader.previewWorkspaceUpdate(ws);
+    await loader.applyWorkspaceUpdate(ws);
+    expect(seen).toEqual([
+      'config --harness kiro-ide --dry-run',
+      'config --harness copilot --dry-run',
+      'config --harness kiro-ide --yes',
+      'config --harness copilot --yes',
+    ]);
+    expect(preview).toEqual({ output: 'done\n\ndone', conflict: false });
+  });
+});
+
+describe("adding this editor's harness beside the installed one", () => {
+  const ws = { path: '/ws', fsPath: '/ws' } as unknown as import('vscode').Uri;
+
+  // Host is Kiro (mock appName): its harness is kiro-ide.
+  it('refreshes the installed harness first, then adds this editor\'s', async () => {
+    stamp('copilot', '.aidlc');
+    const seen = fakeCli('2.11.4');
+    await new RuleLoader(makeContext()).configureWorkspaceForVariant(ws, getVariant('aws'), { addHostHarness: true });
+    expect(seen).toEqual(['config --yes', 'config --harness kiro-ide --yes']);
+  });
+
+  it("adds nothing when this editor's harness is installed", async () => {
+    stamp('kiro-ide', '.kiro');
+    const seen = fakeCli('2.11.4');
+    await new RuleLoader(makeContext()).configureWorkspaceForVariant(ws, getVariant('aws'), { addHostHarness: true });
+    expect(seen).toEqual(['config --yes']);
+  });
+
+  it('shows the CLI line when the release keeps one harness per project', async () => {
+    stamp('copilot', '.aidlc');
+    const refusal = 'harness kiro-ide shares AGENTS.md with installed copilot; they cannot coexist in one project';
+    const seen = fakeCli('2.11.4', (c) => (c.includes('--harness kiro-ide')
+      ? Object.assign(new Error(`Command failed: ${c}\n`), {
+        code: 4, stdout: `error: ${refusal}\nfix: aidlc config --harness <name>\n`, stderr: '',
+      })
+      : undefined));
+    const error = await new RuleLoader(makeContext())
+      .configureWorkspaceForVariant(ws, getVariant('aws'), { addHostHarness: true })
+      .catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(AidlcConfigStoppedError);
+    expect((error as Error).message).toBe(refusal);
+    expect(seen).toEqual(['config --yes', 'config --harness kiro-ide --yes']);
+  });
+});
+
 describe('restoreVariant', () => {
   it('classifies a binary-only Amadeus install (pre-release tail) as amadeus (not AWS)', async () => {
     // No persisted id, no aidlc-utility.ts; binary reports an Amadeus version

@@ -156,13 +156,17 @@ export function reportsConfigConflict(text: string | undefined): boolean {
  *    <release>, and this computer is on <yours>. To carry on: ...`;
  *  - a project with several harnesses: `... pass one --harness <name>`;
  *  - a harness the project does not use: `project uses <h>; refusing <name>`;
- *  - a section run before setup: `... requires an installed project harness`.
+ *  - a section run before setup: `... requires an installed project harness`;
+ *  - a harness a release does not allow beside an installed one (exit 4):
+ *    `harness <h> shares <file> with installed <h2>; they cannot coexist in
+ *    one project`.
  */
 const CONFIG_REFUSALS = [
   /Nothing changed:[^\r\n]*/,
   /[^\r\n]*pass one --harness[^\r\n]*/,
   /[^\r\n]*; refusing [^\r\n]*/,
   /[^\r\n]*requires an installed project harness[^\r\n]*/,
+  /[^\r\n]*cannot coexist in one project[^\r\n]*/,
 ];
 
 /**

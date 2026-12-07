@@ -177,6 +177,8 @@ describe('doctor / config output classifiers', () => {
     expect(configRefusalLine('error: project uses kiro-ide; refusing copilot')).toBe('project uses kiro-ide; refusing copilot');
     expect(configRefusalLine('error: `aidlc config models` requires an installed project harness; run `aidlc config` first'))
       .toBe('`aidlc config models` requires an installed project harness; run `aidlc config` first');
+    const coexist = 'harness copilot shares AGENTS.md with installed kiro-ide; they cannot coexist in one project';
+    expect(configRefusalLine(`error: ${coexist}\nfix: aidlc config --harness <name>\n`)).toBe(coexist);
     expect(configRefusalLine('nothing to change')).toBeNull();
     expect(configRefusalLine(undefined)).toBeNull();
     expect(configStoppedOnPurpose(newer)).toBe(true);

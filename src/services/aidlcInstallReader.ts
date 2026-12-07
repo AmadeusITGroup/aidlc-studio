@@ -111,7 +111,11 @@ export function parseActiveVersion(raw: string | null | undefined): string | nul
   return trimmed ? trimmed : null;
 }
 
-function compareSemver(a: string, b: string): number {
+/**
+ * Order two version strings by their leading numeric `X.Y.Z`; ties fall back
+ * to a plain string compare, so `2.11.4-<suffix>` sorts at or after `2.11.4`.
+ */
+export function compareSemver(a: string, b: string): number {
   const pa = (a.match(SEMVER_PATTERN) ?? ['0', '0', '0', '0']).slice(1).map(Number);
   const pb = (b.match(SEMVER_PATTERN) ?? ['0', '0', '0', '0']).slice(1).map(Number);
   for (let i = 0; i < 3; i++) {

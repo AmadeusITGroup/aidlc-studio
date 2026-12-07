@@ -9,8 +9,11 @@ let accessResult: { accessible: boolean; reason?: string };
 
 // Spy calls recorded on the fake RuleLoader.
 const calls: string[] = [];
-// Messages passed to vscode.window.showWarningMessage.
+// Options passed to the fake RuleLoader's configureWorkspaceForVariant.
+const configureOptionsSeen: ConfigureOptions[] = [];
+// Messages passed to vscode.window.showWarningMessage, and the button it returns.
 const warnings: string[] = [];
+let warningChoice: string | undefined;
 
 vi.mock('vscode', () => {
   return {
@@ -25,7 +28,10 @@ vi.mock('vscode', () => {
       createOutputChannel: () => makeOutputChannel(),
       showQuickPick: async () =>
         quickPickId ? { id: quickPickId, label: quickPickId, detail: '' } : undefined,
-      showWarningMessage: async (msg: string) => { warnings.push(msg); return undefined; },
+      showWarningMessage: async (msg: string, ...buttons: string[]) => {
+        warnings.push(msg);
+        return warningChoice !== undefined && buttons.includes(warningChoice) ? warningChoice : undefined;
+      },
       showInformationMessage: async () => undefined,
       showErrorMessage: async () => undefined,
       withProgress: async (
@@ -75,7 +81,7 @@ vi.mock('../services/variantAccessChecker', () => ({
 }));
 
 import { SetupCommand } from './setup';
-import { AidlcConfigStoppedError } from '../services/ruleLoader';
+import { AidlcConfigStoppedError, type ConfigureOptions } from '../services/ruleLoader';
 
 // Captures appended output lines so tests can assert the LOUD fallback log.
 const logLines: string[] = [];
@@ -88,25 +94,31 @@ function makeOutputChannel() {
   } as unknown as import('vscode').OutputChannel;
 }
 
+type Install = { engineDir: string; harness: string | null; productName: string | null };
+
 /** A RuleLoader double recording the methods setup calls, with toggleable
  *  failures for the CLI-first / bootstrap paths to exercise the fallback. */
 function makeRuleLoader(opts: {
   configured?: boolean;
-  install?: { engineDir: string; harness: string | null; productName: string | null } | null;
+  install?: Install | null;
+  /** Every install, when there are several (default: just `install`). */
+  installs?: Install[];
   configureThrows?: boolean;
   /** The CLI's own refusal line, thrown as an AidlcConfigStoppedError. */
   configureRefuses?: string;
   nativeThrows?: boolean;
   amadeusThrows?: boolean;
 } = {}) {
+  const installs = opts.installs ?? (opts.install ? [opts.install] : []);
   return {
-    workspaceInstall: async () => ({ configured: opts.configured ?? false, install: opts.install ?? null }),
+    workspaceInstall: async () => ({ configured: opts.configured ?? false, install: installs[0] ?? null, installs }),
     setVariant: () => { calls.push('setVariant'); },
     get variant() {
       return { doctorMode: 'native' };
     },
-    configureWorkspaceForVariant: async () => {
+    configureWorkspaceForVariant: async (_ws: unknown, _variant: unknown, options?: ConfigureOptions) => {
       calls.push('configureWorkspaceForVariant');
+      configureOptionsSeen.push(options ?? {});
       if (opts.configureThrows) { throw new Error('config failed'); }
       if (opts.configureRefuses) { throw new AidlcConfigStoppedError(opts.configureRefuses); }
     },
@@ -129,6 +141,8 @@ function makeRuleLoader(opts: {
 
 beforeEach(() => {
   calls.length = 0;
+  configureOptionsSeen.length = 0;
+  warningChoice = undefined;
   warnings.length = 0;
   logLines.length = 0;
   bunChecks.count = 0;
@@ -319,6 +333,53 @@ describe('SetupCommand — existing install', () => {
     await cmd.execute();
     expect(warnings).toContain('This project is set up for Kiro CLI, which does not match this editor. Setup keeps Kiro CLI.');
     expect(calls).toContain('configureWorkspaceForVariant');
+    expect(configureOptionsSeen).toEqual([{}]);
+  });
+
+  it("adds this editor's harness beside the installed one when asked", async () => {
+    cliPresent = true;
+    detectedVariantId = 'aws';
+    warningChoice = "Add this editor's harness";
+    const cmd = new SetupCommand(
+      makeRuleLoader({ configured: true, install: { engineDir: '.kiro', harness: 'kiro-ide', productName: 'Kiro IDE' } }),
+      makeOutputChannel(),
+      async () => undefined
+    );
+    await cmd.execute();
+    expect(configureOptionsSeen).toEqual([{ addHostHarness: true }]);
+  });
+
+  it("adds this editor's harness to a partly set-up project when asked", async () => {
+    cliPresent = true;
+    detectedVariantId = 'aws';
+    warningChoice = "Add this editor's harness";
+    const cmd = new SetupCommand(
+      makeRuleLoader({ configured: false, install: { engineDir: '.kiro', harness: 'kiro', productName: 'Kiro CLI' } }),
+      makeOutputChannel(),
+      async () => undefined
+    );
+    await cmd.execute();
+    expect(configureOptionsSeen).toEqual([{ addHostHarness: true }]);
+  });
+
+  it("does not offer to add a harness when this editor's is installed beside another", async () => {
+    cliPresent = true;
+    warningChoice = "Add this editor's harness";
+    const cmd = new SetupCommand(
+      makeRuleLoader({
+        configured: true,
+        installs: [
+          { engineDir: '.aidlc', harness: 'copilot', productName: 'GitHub Copilot' },
+          { engineDir: '.kiro', harness: 'kiro-ide', productName: 'Kiro IDE' },
+        ],
+      }),
+      makeOutputChannel(),
+      async () => undefined
+    );
+    await cmd.execute();
+    expect(warnings[0]).toContain('for GitHub Copilot and Kiro IDE. Reinstall keeps GitHub Copilot and Kiro IDE.');
+    expect(warnings[0]).not.toContain('does not match');
+    expect(calls).not.toContain('configureWorkspaceForVariant');
   });
 
   it('does not warn about a new project', async () => {

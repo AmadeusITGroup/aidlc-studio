@@ -42,7 +42,7 @@ vi.mock('child_process', async (importOriginal) => ({
 }));
 
 import type * as vscodeTypes from 'vscode';
-import { detectInstall, detectWorkspaceInstall, installMatchesHost, resolveEngineDir } from './harnessLayout';
+import { detectInstall, detectInstalls, detectWorkspaceInstall, installMatchesHost, resolveEngineDir } from './harnessLayout';
 import { readRepoAidlcVersion } from './repoVersionReader';
 import { AidlcCli } from './aidlcCli';
 import { GraphDataCollector } from './graphDataCollector';
@@ -153,6 +153,16 @@ describe('detectInstall', () => {
     expect((await detectInstall(ws))?.engineDir).toBe('.aidlc');
     Object.assign(host, HOSTS.kiro);
     expect((await detectInstall(ws))?.engineDir).toBe('.kiro');
+  });
+
+  it("detectInstalls lists every harness of the project, the host IDE's first", async () => {
+    const ws = project(['kiro-ide', 'copilot']);
+    Object.assign(host, HOSTS.vscode);
+    expect((await detectInstalls(ws)).map((i) => i.harness)).toEqual(['copilot', 'kiro-ide']);
+    Object.assign(host, HOSTS.kiro);
+    expect((await detectInstalls(ws)).map((i) => i.harness)).toEqual(['kiro-ide', 'copilot']);
+    expect((await detectWorkspaceInstall(ws)).installs).toHaveLength(2);
+    expect(await detectInstalls(project([]))).toEqual([]);
   });
 
   it('returns null for a project without AI-DLC', async () => {

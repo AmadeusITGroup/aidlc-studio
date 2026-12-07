@@ -1,14 +1,20 @@
 import * as vscode from 'vscode';
-import { AidlcConfigStoppedError, RuleLoader, RepoAccessError } from '../services/ruleLoader';
+import { AidlcConfigStoppedError, ConfigureOptions, RuleLoader, RepoAccessError } from '../services/ruleLoader';
 import { BunInstaller } from '../services/bunInstaller';
 import { VariantAccessChecker, isAccessGated } from '../services/variantAccessChecker';
 import { AidlcCli } from '../services/aidlcCli';
 import { AIDLC_VARIANTS, AidlcVariant, getVariant } from '../services/variants';
 import { amadeusInstallNextSteps, amadeusManualInstallHint } from '../services/installCommands';
 import { detectCliPresence } from '../services/cliPresence';
-import { harnessDisplayName, installMatchesHost } from '../services/harnessLayout';
+import { installMatchesHost, installsDisplayName } from '../services/harnessLayout';
+
+/** Sets up this editor's harness beside the project's installed ones. */
+const ADD_EDITOR_HARNESS = "Add this editor's harness";
 
 export class SetupCommand {
+  /** How this run configures an installed project, as chosen in its first prompt. */
+  private configureOptions: ConfigureOptions = {};
+
   constructor(
     private readonly ruleLoader: RuleLoader,
     private readonly outputChannel: vscode.OutputChannel,
@@ -28,21 +34,25 @@ export class SetupCommand {
     this.outputChannel.appendLine(`Target workspace: ${workspaceFolder.uri.fsPath}`);
 
     try {
-      // Check if already configured. An installed project keeps its harness
-      // (setup never switches it), with a warning when it is not this
-      // editor's; a new project gets this editor's (RuleLoader.configureProject).
-      const { configured: isConfigured, install } = await this.ruleLoader.workspaceInstall();
-      const name = install ? harnessDisplayName(install) : null;
-      const setUpFor = install && !installMatchesHost(install) ? `${name}, which does not match this editor` : name;
+      // Check if already configured. An installed project keeps its harnesses
+      // (setup never switches one). When none is this editor's, setup warns
+      // and offers to add this editor's beside them; a new project gets this
+      // editor's (RuleLoader.configureProject).
+      this.configureOptions = {};
+      const { configured: isConfigured, installs } = await this.ruleLoader.workspaceInstall();
+      const names = installs.length > 0 ? installsDisplayName(installs) : null;
+      const mismatch = installs.length > 0 && !installs.some((install) => installMatchesHost(install));
+      const setUpFor = mismatch ? `${names}, which does not match this editor` : names;
       if (setUpFor) {
         this.outputChannel.appendLine(`Existing AIDLC install detected: ${setUpFor}.`);
       }
       if (isConfigured) {
         const summary = setUpFor
-          ? `AIDLC is already installed in this workspace for ${setUpFor}. Reinstall keeps ${name}.`
+          ? `AIDLC is already installed in this workspace for ${setUpFor}. Reinstall keeps ${names}.`
           : 'AIDLC is already installed in this workspace.';
         const choice = await vscode.window.showWarningMessage(
           `${summary} What would you like to do?`,
+          ...(mismatch ? [ADD_EDITOR_HARNESS] : []),
           'Reinstall (overwrite)',
           'Run Doctor Only',
           'Cancel'
@@ -51,12 +61,22 @@ export class SetupCommand {
           await this.runDoctor(workspaceFolder.uri);
           return;
         }
-        if (choice !== 'Reinstall (overwrite)') {
+        if (choice === ADD_EDITOR_HARNESS) {
+          this.configureOptions = { addHostHarness: true };
+        } else if (choice !== 'Reinstall (overwrite)') {
           return;
         }
-      } else if (install && setUpFor !== name) {
-        // Set up partway (no workspace shell yet): setup completes it as is.
-        vscode.window.showWarningMessage(`This project is set up for ${setUpFor}. Setup keeps ${name}.`);
+      } else if (mismatch) {
+        // Set up partway (no workspace shell yet): setup completes it, adding
+        // this editor's harness when asked.
+        const choice = await vscode.window.showWarningMessage(
+          `This project is set up for ${setUpFor}. Setup keeps ${names}.`,
+          ADD_EDITOR_HARNESS,
+          `Keep ${names} only`
+        );
+        if (choice === ADD_EDITOR_HARNESS) {
+          this.configureOptions = { addHostHarness: true };
+        }
       }
 
       // CLI-FIRST decision point. Both AWS and Amadeus install a binary named
@@ -166,7 +186,7 @@ export class SetupCommand {
       async (progress) => {
         try {
           progress.report({ message: 'Running aidlc config...', increment: 40 });
-          await this.ruleLoader.configureWorkspaceForVariant(workspaceUri, variant);
+          await this.ruleLoader.configureWorkspaceForVariant(workspaceUri, variant, this.configureOptions);
 
           progress.report({ message: 'Updating .gitignore...', increment: 10 });
           await this.ruleLoader.updateGitignore(workspaceUri);
@@ -372,7 +392,7 @@ export class SetupCommand {
   private async bootstrapCli(workspaceUri: vscode.Uri, variant: AidlcVariant): Promise<void> {
     switch (variant.installMethod) {
       case 'native-installer':
-        await this.ruleLoader.installViaNativeInstaller(workspaceUri);
+        await this.ruleLoader.installViaNativeInstaller(workspaceUri, this.configureOptions);
         break;
       default:
         // 'repo-installer' (legacy) and 'git-clone-copy' (custom fork) have no
@@ -403,7 +423,7 @@ export class SetupCommand {
     switch (variant.installMethod) {
       case 'native-installer':
         progress?.report({ message: 'Fallback: running official installer...' });
-        await this.ruleLoader.installViaNativeInstaller(workspaceUri);
+        await this.ruleLoader.installViaNativeInstaller(workspaceUri, this.configureOptions);
         break;
       case 'repo-installer':
         progress?.report({ message: 'Fallback: cloning and running the official installer...' });

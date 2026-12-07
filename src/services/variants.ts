@@ -1,4 +1,5 @@
 import * as vscode from 'vscode';
+import { compareSemver } from './aidlcInstallReader';
 
 /**
  * Install method differs by variant. Each variant installs via its OWN
@@ -48,13 +49,29 @@ export type DoctorMode = 'native' | 'bun-tool';
  * - copilot: GitHub Copilot in VS Code.
  * The ids never change, but from core 2.11.4 the names typed after
  * `aidlc config --harness` do: `kiro` (id kiro-ide), `kiro-v2` (id kiro) and
- * `copilot`; `kiro-ide` is still accepted. Studio only passes `--harness`
- * for a new project, with kiro-ide or copilot, which every release accepts;
- * an installed project is reconfigured without it, so the CLI keeps its own.
+ * `copilot`; `kiro-ide` is still accepted. Studio types the host IDE's
+ * harness (kiro-ide or copilot, which every release accepts) to set it up;
+ * a project with one harness is refreshed without `--harness`, so the CLI
+ * keeps its own, and one with several harnesses is refreshed by name
+ * (harnessCliName).
  * Core ships more harnesses (claude, codex, cursor, opencode) that Studio
  * does not set up; which ones a variant installs is its supportedHarnesses.
  */
 export type AidlcHarness = 'kiro-ide' | 'kiro' | 'copilot';
+
+/**
+ * The name to type after `aidlc config --harness` for a recorded harness id,
+ * for the CLI at `cliVersion`. Ids and names match, except Kiro CLI V2: from
+ * core 2.11.4 id `kiro` is typed `kiro-v2`, and `kiro` means Kiro IDE.
+ * `kiro-ide` is accepted by every release, so it is typed as is. Only the
+ * leading `X.Y.Z` of the version counts. Null for id `kiro` when the version
+ * is unknown: typing the wrong name would switch the project to Kiro IDE.
+ */
+export function harnessCliName(id: string, cliVersion: string | null): string | null {
+  if (id !== 'kiro') { return id; }
+  if (cliVersion === null || !/\d+\.\d+\.\d+/.test(cliVersion)) { return null; }
+  return compareSemver(cliVersion, '2.11.4') >= 0 ? 'kiro-v2' : 'kiro';
+}
 
 export interface AidlcVariant {
   id: string;

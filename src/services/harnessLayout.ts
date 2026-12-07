@@ -2,11 +2,11 @@ import * as vscode from 'vscode';
 import { AidlcHarness, detectHostHarness } from './variants';
 
 /**
- * Where the AI-DLC install lives in a project. Studio needs the engine dir it
- * reads (`.kiro` or `.aidlc`), a name to show, and the recorded harness id,
- * only to warn when the project is not set up for this editor's harness.
- * Reconfiguring is left to the CLI: `aidlc config` without `--harness` keeps
- * the project's own (see RuleLoader.configureProject).
+ * Where the AI-DLC installs live in a project (it can hold several harnesses,
+ * one per engine dir). Studio needs the engine dir it reads (`.kiro` or
+ * `.aidlc`, the host IDE's first), a name to show, and the recorded harness
+ * id, to tell whether this editor's harness is installed and to refresh each
+ * harness by name (see RuleLoader.configureProject).
  *
  * An engine dir is installed when `aidlc config` wrote its metadata there:
  * `tools/data/aidlc-stamp.json` and/or `tools/data/harness.json`.
@@ -40,12 +40,20 @@ export interface InstalledHarness {
 export interface WorkspaceInstall {
   /** The `aidlc/` workspace shell is present too. */
   configured: boolean;
+  /** The install Studio reads: the first of `installs`. */
   install: InstalledHarness | null;
+  /** Every install in the project (a project can hold several harnesses), the host IDE's dir first. */
+  installs: InstalledHarness[];
 }
 
 /** Human label for an install: its recorded product name, else its engine dir. */
 export function harnessDisplayName(install: InstalledHarness): string {
   return install.productName ?? install.engineDir;
+}
+
+/** Human label for every install of a project, e.g. "GitHub Copilot and Kiro IDE". */
+export function installsDisplayName(installs: readonly InstalledHarness[]): string {
+  return installs.map(harnessDisplayName).join(' and ');
 }
 
 /**
@@ -96,25 +104,35 @@ function stringField(data: Record<string, unknown> | null | undefined, key: stri
 }
 
 /**
- * The AI-DLC install in this workspace, or null: the first engine dir holding
- * install metadata, the host IDE's dir first. Never throws.
+ * Every AI-DLC install in this workspace (a project can hold several
+ * harnesses, one per engine dir): each engine dir holding install metadata,
+ * the host IDE's dir first. Never throws.
  */
-export async function detectInstall(
+export async function detectInstalls(
   workspaceUri: vscode.Uri,
   host: AidlcHarness = detectHostHarness()
-): Promise<InstalledHarness | null> {
+): Promise<InstalledHarness[]> {
   const engineDirs = [...new Set([HARNESS_ENGINE_DIRS[host], ...Object.values(HARNESS_ENGINE_DIRS)])];
+  const installs: InstalledHarness[] = [];
   for (const engineDir of engineDirs) {
     const stamp = await readData(workspaceUri, engineDir, 'aidlc-stamp.json');
     const descriptor = await readData(workspaceUri, engineDir, 'harness.json');
     if (stamp === undefined && descriptor === undefined) { continue; }
-    return {
+    installs.push({
       engineDir,
       harness: stringField(stamp, 'distribution') ?? stringField(descriptor, 'distribution'),
       productName: stringField(descriptor, 'productName'),
-    };
+    });
   }
-  return null;
+  return installs;
+}
+
+/** The install Studio reads, or null: the first of detectInstalls. Never throws. */
+export async function detectInstall(
+  workspaceUri: vscode.Uri,
+  host: AidlcHarness = detectHostHarness()
+): Promise<InstalledHarness | null> {
+  return (await detectInstalls(workspaceUri, host))[0] ?? null;
 }
 
 /**
@@ -126,9 +144,10 @@ export async function detectWorkspaceInstall(
   workspaceUri: vscode.Uri,
   host: AidlcHarness = detectHostHarness()
 ): Promise<WorkspaceInstall> {
-  const install = await detectInstall(workspaceUri, host);
+  const installs = await detectInstalls(workspaceUri, host);
+  const install = installs[0] ?? null;
   const configured = install !== null && (await exists(workspaceUri, WORKSPACE_MEMORY_DIR));
-  return { configured, install };
+  return { configured, install, installs };
 }
 
 /**

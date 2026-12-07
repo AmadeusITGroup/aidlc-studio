@@ -4,7 +4,7 @@ import { RuleLoader } from '../services/ruleLoader';
 import { BunInstaller } from '../services/bunInstaller';
 import { GitInstaller } from '../services/gitInstaller';
 import { readRepoAidlcVersion } from '../services/repoVersionReader';
-import { harnessDisplayName, InstalledHarness } from '../services/harnessLayout';
+import { harnessDisplayName, InstalledHarness, installsDisplayName } from '../services/harnessLayout';
 
 /**
  * System view — shows setup/health/bun/version status.
@@ -20,6 +20,7 @@ export class SystemProvider implements vscode.TreeDataProvider<SystemItem> {
 
   private setupConfigured: boolean | null = null;
   private install: InstalledHarness | null = null;
+  private installs: InstalledHarness[] = [];
   private bunInstalled: boolean | null = null;
   private bunVersion: string | null = null;
   private gitInstalled: boolean | null = null;
@@ -51,6 +52,7 @@ export class SystemProvider implements vscode.TreeDataProvider<SystemItem> {
     const workspaceInstall = await this.ruleLoader.workspaceInstall();
     this.setupConfigured = workspaceInstall.configured;
     this.install = workspaceInstall.install;
+    this.installs = workspaceInstall.installs;
 
     const bunCheck = await this.bunInstaller.check();
     this.bunInstalled = bunCheck.installed;
@@ -170,13 +172,15 @@ export class SystemProvider implements vscode.TreeDataProvider<SystemItem> {
     if (this.setupConfigured) {
       const item = new SystemItem(
         'Setup',
-        this.install ? `Installed (${harnessDisplayName(this.install)})` : 'Installed',
+        this.installs.length > 0 ? `Installed (${installsDisplayName(this.installs)})` : 'Installed',
         new vscode.ThemeIcon('pass-filled', new vscode.ThemeColor('testing.iconPassed')),
         'system-setup-ok'
       );
       item.tooltip = new vscode.MarkdownString(
         '**AIDLC is installed.**\n\nThe framework (skills, tools, hooks, agents) is present in this workspace' +
-        (this.install ? ` for ${harnessDisplayName(this.install)} (\`${this.install.engineDir}/\`)` : '') +
+        (this.installs.length > 0
+          ? ` for ${this.installs.map((i) => `${harnessDisplayName(i)} (\`${i.engineDir}/\`)`).join(' and ')}`
+          : '') +
         '.\n\n`/aidlc` is available in the AI chat.\n\n*Click to reinstall.*'
       );
       item.command = { command: 'amadeus-aidlc.setup', title: 'Reinstall AIDLC' };
