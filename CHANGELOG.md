@@ -18,10 +18,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Machine Health) and a Workspace section (Setup, AIDLC Framework, Workspace
   Health). Doctor checks show under Machine Health when doctor `--json` names
   their section, and under Workspace Health otherwise. Git, bun and the CLI
-  rows show status only; while bun or the CLI is missing, Machine Health
-  becomes Set Up My Machine.
-- New Set Up My Machine command installs bun and the CLI on the machine
-  without setting the workspace up.
+  rows show status only; while the CLI, or bun for an AI-DLC version that
+  needs it, is missing, Machine Health becomes Set Up My Machine.
+- New Set Up My Machine command installs the CLI and, when needed, bun on the
+  machine without setting the workspace up.
 
 ### Fixed
 
@@ -44,6 +44,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the System view as soon as the CLI appears or an installer command ends.
   Setup, Update and Doctor re-read PATH before they run. The System view also
   refreshes after an update, and when `aidlc config` runs in a terminal.
+  On Windows, Studio looks for `aidlc.exe` and `aidlc.cmd`, so it sees the
+  new CLI there too. From the login shell's PATH, only the folders holding a
+  tool AI-DLC runs are added.
+- The AWS install no longer installs bun: its native installer and the
+  projects it sets up run without it. bun shows as "Not needed" there.
+- The Installed CLI row names the CLI that is installed: an AWS CLI used in
+  a Kiro project is no longer shown as Amadeus.
 
 ### Changed
 
