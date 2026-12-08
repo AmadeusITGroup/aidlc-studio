@@ -350,7 +350,8 @@ export class SetupCommand {
   private async waitForInstalledCli(terminal: vscode.Terminal): Promise<boolean> {
     this.outputChannel.appendLine('');
     this.outputChannel.appendLine(
-      `Waiting for the "${INSTALLER_TERMINAL_NAME}" terminal to close. ${amadeusInstallNextSteps(process.platform)}`
+      `Waiting for the "${INSTALLER_TERMINAL_NAME}" terminal to close. ${amadeusInstallNextSteps(process.platform)} ` +
+        'If the installer fails, its terminal stays open: close it to stop waiting.'
     );
     const closed = await vscode.window.withProgress(
       {
@@ -359,7 +360,9 @@ export class SetupCommand {
         cancellable: true,
       },
       (progress, token) => {
-        progress.report({ message: `Close the "${INSTALLER_TERMINAL_NAME}" terminal when the installer finishes.` });
+        progress.report({
+          message: `Finish the installer in the "${INSTALLER_TERMINAL_NAME}" terminal; it closes by itself when the install succeeds.`,
+        });
         return new Promise<boolean>((resolve) => {
           if (terminal.exitStatus !== undefined) {
             resolve(true);

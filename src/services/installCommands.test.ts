@@ -7,6 +7,7 @@ import {
   buildAmadeusInstallerTerminal,
   buildNativeInstallCommand,
   buildRepoInstallerCommand,
+  closeTerminalOnSuccess,
   configRefusalLine,
   configStoppedOnPurpose,
   doctorReportsInteractiveOnlyPath,
@@ -139,6 +140,16 @@ describe('buildAmadeusInstallerTerminal (README section 1)', () => {
       const { command } = buildAmadeusInstallerTerminal(platform, urls);
       expect(command).not.toMatch(/\birm\b|\biex\b|\| sh|-File https?:|skip-|-Skip|preview|-Preview/i);
     }
+  });
+});
+
+describe('closeTerminalOnSuccess', () => {
+  it('exits the terminal only when the installer succeeds', () => {
+    expect(closeTerminalOnSuccess('linux', 'bash <(curl -fsSL u)')).toBe('bash <(curl -fsSL u) && exit');
+    expect(closeTerminalOnSuccess('darwin', 'x')).toBe('x && exit');
+    expect(closeTerminalOnSuccess('win32', 'x; Remove-Item $f')).toBe(
+      'x; Remove-Item $f; if ($LASTEXITCODE -eq 0) { exit }'
+    );
   });
 });
 

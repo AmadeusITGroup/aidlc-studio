@@ -16,6 +16,7 @@ import {
   buildAmadeusInstallerTerminal,
   buildNativeInstallCommand,
   buildRepoInstallerCommand,
+  closeTerminalOnSuccess,
   configRefusalLine,
   configStoppedOnPurpose,
   doctorReportsInteractiveOnlyPath,
@@ -291,7 +292,7 @@ export class RuleLoader {
     this.outputChannel?.appendLine(`  ${command}`);
     const terminal = vscode.window.createTerminal({ name: INSTALLER_TERMINAL_NAME, shellPath });
     terminal.show();
-    terminal.sendText(command);
+    terminal.sendText(closeTerminalOnSuccess(process.platform, command));
     this.outputChannel?.appendLine(amadeusInstallNextSteps(process.platform));
     return terminal;
   }

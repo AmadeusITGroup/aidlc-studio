@@ -173,7 +173,8 @@ describe('launchAmadeusInstaller (README section 1, interactive terminal)', () =
   const winCmd =
     '$f = Join-Path $env:TEMP "install-aidlc.ps1"; ' +
     'curl.exe -fsSL https://repository.rnd.amadeus.net/artifactory/generic-prod-aidlc-nce/amadeus-aidlc/scripts/install-aidlc.ps1 -o $f; ' +
-    'powershell -ExecutionPolicy Bypass -File $f; Remove-Item $f';
+    'powershell -ExecutionPolicy Bypass -File $f; Remove-Item $f; ' +
+    'if ($LASTEXITCODE -eq 0) { exit }';
 
   it('Windows: opens PowerShell and sends the exact download-then-run command, without child_process', async () => {
     const calls: string[] = [];
@@ -188,7 +189,7 @@ describe('launchAmadeusInstaller (README section 1, interactive terminal)', () =
     expect(calls).toEqual([]); // never awaited / never run through Shell
   });
 
-  it('macOS and Linux: opens bash and sends bash <(curl -fsSL <sh-url>)', async () => {
+  it('macOS and Linux: opens bash and sends bash <(curl -fsSL <sh-url>), exiting on success', async () => {
     for (const platform of ['darwin', 'linux'] as const) {
       terminals.length = 0;
       const loader = new RuleLoader(makeContext());
@@ -196,7 +197,7 @@ describe('launchAmadeusInstaller (README section 1, interactive terminal)', () =
       await withPlatform(platform, () => { loader.launchAmadeusInstaller(); });
       expect(terminals[0].opts).toEqual({ name: 'AIDLC Installer', shellPath: '/bin/bash' });
       expect(terminals[0].sent).toEqual([
-        'bash <(curl -fsSL https://repository.rnd.amadeus.net/artifactory/generic-prod-aidlc-nce/amadeus-aidlc/scripts/install-aidlc.sh)',
+        'bash <(curl -fsSL https://repository.rnd.amadeus.net/artifactory/generic-prod-aidlc-nce/amadeus-aidlc/scripts/install-aidlc.sh) && exit',
       ]);
     }
   });

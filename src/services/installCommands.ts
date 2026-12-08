@@ -98,6 +98,17 @@ export function buildAmadeusInstallerTerminal(
 }
 
 /**
+ * The installer command, made to exit its terminal when the installer
+ * succeeds: the terminal then closes by itself and Setup carries on. On
+ * failure the terminal stays open, so the error can be read.
+ */
+export function closeTerminalOnSuccess(platform: NodeJS.Platform, command: string): string {
+  return platform === 'win32'
+    ? `${command}; if ($LASTEXITCODE -eq 0) { exit }`
+    : `${command} && exit`;
+}
+
+/**
  * One-line hint with the exact official command, for error messages shown
  * when an Amadeus flow fails and the user must run the installer by hand.
  */
@@ -116,9 +127,9 @@ export function amadeusManualInstallHint(
 export function amadeusInstallNextSteps(platform: NodeJS.Platform): string {
   const after =
     platform === 'win32'
-      ? 'It must run in PowerShell, not as administrator. When it finishes, close that terminal: ' +
+      ? 'It must run in PowerShell, not as administrator. When it succeeds, the terminal closes by itself: ' +
         'AIDLC Studio then adds the new PATH to this window and to new terminals, no restart needed.'
-      : 'When it finishes, close that terminal: AIDLC Studio then adds the new PATH to this window ' +
+      : 'When it succeeds, the terminal closes by itself: AIDLC Studio then adds the new PATH to this window ' +
         'and to new terminals, no restart needed.';
   return (
     `The Amadeus AI-DLC installer is running in the "AIDLC Installer" terminal. ${after} ` +
