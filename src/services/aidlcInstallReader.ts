@@ -226,8 +226,10 @@ export async function readAidlcInstall(
     } catch { /* no versions dir */ }
   }
 
-  // Nothing on disk → let the caller fall back to the binary --version parse.
-  if (feedUrl === null && parsedVersionJson === null) {
+  // No installed version on disk → let the caller fall back to the binary
+  // --version parse. A settings file alone (left behind by an uninstall) is
+  // not an install.
+  if (parsedVersionJson === null) {
     return null;
   }
 

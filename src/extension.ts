@@ -347,7 +347,8 @@ function activateInternal(context: vscode.ExtensionContext): void {
     // Reference & refresh
     vscode.commands.registerCommand('amadeus-aidlc.openReference', () => referenceCmd.execute()),
     vscode.commands.registerCommand('amadeus-aidlc.refreshViews', () => {
-      systemProvider.loadStatus();
+      // A user refresh re-detects the CLI: it may have been (un)installed in a terminal.
+      systemProvider.loadStatus(true);
       refreshAll();
     }),
     vscode.commands.registerCommand('amadeus-aidlc.copyAndContinue', () => startCmd.continueWorkflow()),
