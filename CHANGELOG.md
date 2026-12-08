@@ -20,6 +20,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   their section, and under Workspace Health otherwise. Git, bun and the CLI
   rows show status only; while the CLI, or bun for an AI-DLC version that
   needs it, is missing, Machine Health becomes Set Up My Machine.
+- In the System view, each row has its own icon (Git, bun, CLI, health,
+  framework...), coloured by its status. Only rows that do something show a
+  button on the right on hover; status rows do nothing when clicked. The health check and workspace refresh run from
+  the buttons on the Health and AIDLC Framework rows.
 - New Set Up My Machine command installs the CLI and, when needed, bun on the
   machine without setting the workspace up.
 - System panel **Plugins** row, in the Workspace section, listing the AI-DLC

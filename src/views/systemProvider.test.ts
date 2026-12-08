@@ -20,7 +20,7 @@ vi.mock('vscode', () => {
   return {
     TreeItem,
     MarkdownString,
-    ThemeIcon: class { constructor(public id: string) {} },
+    ThemeIcon: class { constructor(public id: string, public color?: unknown) {} },
     ThemeColor: class { constructor(public id: string) {} },
     TreeItemCollapsibleState: { None: 0, Collapsed: 1, Expanded: 2 },
     EventEmitter: class { event = () => undefined; fire() { /* no-op */ } },
@@ -37,6 +37,26 @@ vi.mock('../services/repoVersionReader', () => ({ readRepoAidlcVersion: async ()
 
 import { SystemItem, SystemProvider } from './systemProvider';
 import { parseDoctorOutput } from '../services/doctorParser';
+import { readFileSync } from 'fs';
+import { join } from 'path';
+
+const iconColor = (item: SystemItem) => (item.iconPath as { color?: { id: string } }).color?.id;
+
+const systemInlineMenus = (
+  JSON.parse(readFileSync(join(process.cwd(), 'package.json'), 'utf8')).contributes.menus['view/item/context'] as
+    { command: string; when: string; group?: string }[]
+).filter((m) => m.group === 'inline' && m.when.includes('view == amadeus-aidlc.system'));
+
+/** Commands of the row buttons VS Code shows for a System row with this contextValue. */
+function inlineCommands(contextValue: string | undefined): string[] {
+  return systemInlineMenus
+    .filter((m) => {
+      const eq = m.when.match(/viewItem == ([\w-]+)/);
+      const re = m.when.match(/viewItem =~ \/(.+)\/$/);
+      return eq ? eq[1] === contextValue : re ? new RegExp(re[1]).test(contextValue ?? '') : false;
+    })
+    .map((m) => m.command);
+}
 import { publishDoctorResult } from '../services/doctorStatus';
 
 let configured: boolean;
@@ -121,6 +141,9 @@ describe('SystemProvider sections', () => {
     for (const status of ['Git', 'bun', 'Installed CLI']) {
       expect((await child(provider, machine, status)).command).toBeUndefined();
     }
+    for (const missing of ['bun', 'Installed CLI']) {
+      expect(iconColor(await child(provider, machine, missing))).toBe('notificationsWarningIcon.foreground');
+    }
     const setUp = await child(provider, machine, 'Set Up My Machine');
     expect(setUp.command?.command).toBe('amadeus-aidlc.installCli');
     expect(setUp.collapsibleState).toBe(0);
@@ -162,7 +185,7 @@ describe('SystemProvider sections', () => {
     const bunRow = await child(provider, machine, 'bun');
     expect(bunRow.description).toBe('Not needed');
     expect(bunRow.contextValue).toBe('system-bun-not-needed');
-    expect((await child(provider, machine, 'Machine Health')).description).toBe('Prerequisites met — click to check');
+    expect((await child(provider, machine, 'Machine Health')).description).toBe('Prerequisites met');
     expect(contexts.get('amadeus-aidlc.setupDone')).toBe(true);
   });
 
@@ -183,10 +206,52 @@ describe('SystemProvider sections', () => {
     const provider = await loaded();
     const machine = await child(provider, undefined, 'Machine');
     const workspace = await child(provider, undefined, 'Workspace');
-    expect((await child(provider, machine, 'Machine Health')).description).toBe('Prerequisites met — click to check');
+    const machineHealth = await child(provider, machine, 'Machine Health');
+    expect(machineHealth.description).toBe('Prerequisites met');
+    expect(machineHealth.command).toBeUndefined();
     const health = await child(provider, workspace, 'Workspace Health');
     expect(health.contextValue).toBe('system-health-workspace-fail');
+    expect(health.command).toBeUndefined();
     expect(await labels(provider, health)).toEqual(['Runtime hook PATH']);
+  });
+
+  it('each row has its own icon; only actionable rows have a row button', async () => {
+    configured = false;
+    bun = false;
+    cliAbsent = true;
+    const provider = await loaded();
+    const machine = await child(provider, undefined, 'Machine');
+    const workspace = await child(provider, undefined, 'Workspace');
+    const rows = [
+      ...(await provider.getChildren(machine)),
+      ...(await provider.getChildren(workspace)),
+      ...(await provider.getChildren()).filter((r) => r.collapsibleState === 0),
+    ];
+    const ids = rows.map((r) => (r.iconPath as { id: string }).id);
+    expect(new Set(ids).size).toBe(ids.length);
+    for (const row of rows.filter((r) => r.command)) {
+      expect(inlineCommands(row.contextValue), String(row.label)).toContain(row.command?.command);
+    }
+    for (const status of ['Git', 'bun', 'Installed CLI']) {
+      expect(inlineCommands((await child(provider, machine, status)).contextValue), status).toEqual([]);
+    }
+  });
+
+  it('health rows have a different icon per section', async () => {
+    const provider = await loaded();
+    const machine = await child(provider, undefined, 'Machine');
+    const workspace = await child(provider, undefined, 'Workspace');
+    const machineIcon = ((await child(provider, machine, 'Machine Health')).iconPath as { id: string }).id;
+    const workspaceIcon = ((await child(provider, workspace, 'Workspace Health')).iconPath as { id: string }).id;
+    expect(machineIcon).not.toBe(workspaceIcon);
+  });
+
+  it('a set-up workspace: Setup and AIDLC Framework show status only', async () => {
+    const provider = await loaded();
+    const workspace = await child(provider, undefined, 'Workspace');
+    for (const status of ['Setup', 'AIDLC Framework', 'Workspace Health']) {
+      expect((await child(provider, workspace, status)).command).toBeUndefined();
+    }
   });
 
   it('doctor machine checks show under Machine Health', async () => {

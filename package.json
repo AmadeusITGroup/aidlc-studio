@@ -323,6 +323,11 @@
           "group": "inline"
         },
         {
+          "command": "amadeus-aidlc.installCli",
+          "when": "view == amadeus-aidlc.system && viewItem == system-health-machine-setup",
+          "group": "inline"
+        },
+        {
           "command": "amadeus-aidlc.installGit",
           "when": "view == amadeus-aidlc.system && viewItem == system-git-missing",
           "group": "inline"
@@ -353,8 +358,28 @@
           "group": "inline"
         },
         {
+          "command": "amadeus-aidlc.doctor",
+          "when": "view == amadeus-aidlc.system && viewItem =~ /^system-health-(machine|workspace)-(ok|pass|warn|fail|failing)$/",
+          "group": "inline"
+        },
+        {
           "command": "amadeus-aidlc.updateWorkspace",
-          "when": "view == amadeus-aidlc.system && viewItem == system-repo-version",
+          "when": "view == amadeus-aidlc.system && viewItem =~ /^system-repo-version(-na)?$/",
+          "group": "inline"
+        },
+        {
+          "command": "amadeus-aidlc.setup",
+          "when": "view == amadeus-aidlc.system && viewItem == system-setup-missing",
+          "group": "inline"
+        },
+        {
+          "command": "amadeus-aidlc.openAnalytics",
+          "when": "view == amadeus-aidlc.system && viewItem == system-analytics",
+          "group": "inline"
+        },
+        {
+          "command": "amadeus-aidlc.openDocs",
+          "when": "view == amadeus-aidlc.system && viewItem == system-docs",
           "group": "inline"
         }
       ],

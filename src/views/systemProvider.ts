@@ -368,7 +368,7 @@ export class SystemProvider implements vscode.TreeDataProvider<SystemItem> {
     const item = new SystemItem(
       'Documentation',
       'Extension guide & AIDLC reference',
-      new vscode.ThemeIcon('book', new vscode.ThemeColor('charts.blue')),
+      rowIcon('book'),
       'system-docs'
     );
     item.tooltip = new vscode.MarkdownString(
@@ -382,7 +382,7 @@ export class SystemProvider implements vscode.TreeDataProvider<SystemItem> {
     const item = new SystemItem(
       'Analytics',
       'View workflow analytics',
-      new vscode.ThemeIcon('graph', new vscode.ThemeColor('charts.blue')),
+      rowIcon('graph'),
       'system-analytics'
     );
     item.tooltip = new vscode.MarkdownString(
@@ -407,7 +407,7 @@ export class SystemProvider implements vscode.TreeDataProvider<SystemItem> {
       const item = new SystemItem(
         'Setup',
         this.installs.length > 0 ? `Installed (${installsDisplayName(this.installs)})` : 'Installed',
-        new vscode.ThemeIcon('pass-filled', new vscode.ThemeColor('testing.iconPassed')),
+        rowIcon('plug', 'ok'),
         'system-setup-ok'
       );
       item.tooltip = new vscode.MarkdownString(
@@ -415,17 +415,16 @@ export class SystemProvider implements vscode.TreeDataProvider<SystemItem> {
         (this.installs.length > 0
           ? ` for ${this.installs.map((i) => `${harnessDisplayName(i)} (\`${i.engineDir}/\`)`).join(' and ')}`
           : '') +
-        '.\n\n`/aidlc` is available in the AI chat.\n\n*Click to reinstall.*'
+        '.\n\n`/aidlc` is available in the AI chat.\n\nTo add a harness or reinstall, use the gear on the Workspace header.'
       );
-      item.command = { command: 'amadeus-aidlc.setup', title: 'Set Up AIDLC Workspace' };
       return item;
     }
 
     // Not configured — click sets up
     const item = new SystemItem(
       'Setup',
-      'Not set up — click to set up',
-      new vscode.ThemeIcon('cloud-download', new vscode.ThemeColor('notificationsWarningIcon.foreground')),
+      'Not set up',
+      rowIcon('plug', 'warn'),
       'system-setup-missing'
     );
     item.tooltip = new vscode.MarkdownString(
@@ -444,7 +443,7 @@ export class SystemProvider implements vscode.TreeDataProvider<SystemItem> {
       const item = new SystemItem(
         'bun',
         `v${this.bunVersion ?? 'installed'}`,
-        new vscode.ThemeIcon('pass-filled', new vscode.ThemeColor('testing.iconPassed')),
+        rowIcon('package', 'ok'),
         'system-bun-ok'
       );
       item.tooltip = new vscode.MarkdownString(
@@ -460,7 +459,7 @@ export class SystemProvider implements vscode.TreeDataProvider<SystemItem> {
       const item = new SystemItem(
         'bun',
         'Not needed',
-        new vscode.ThemeIcon('circle-slash', new vscode.ThemeColor('descriptionForeground')),
+        rowIcon('package', 'off'),
         'system-bun-not-needed'
       );
       item.tooltip = new vscode.MarkdownString(
@@ -473,7 +472,7 @@ export class SystemProvider implements vscode.TreeDataProvider<SystemItem> {
     const item = new SystemItem(
       'bun',
       'Not installed',
-      new vscode.ThemeIcon('cloud-download', new vscode.ThemeColor('notificationsWarningIcon.foreground')),
+      rowIcon('package', 'warn'),
       'system-bun-missing'
     );
     item.tooltip = new vscode.MarkdownString(
@@ -491,7 +490,7 @@ export class SystemProvider implements vscode.TreeDataProvider<SystemItem> {
       const item = new SystemItem(
         'Git',
         `v${this.gitVersion ?? 'installed'}`,
-        new vscode.ThemeIcon('pass-filled', new vscode.ThemeColor('testing.iconPassed')),
+        rowIcon('source-control', 'ok'),
         'system-git-ok'
       );
       item.tooltip = new vscode.MarkdownString(
@@ -504,7 +503,7 @@ export class SystemProvider implements vscode.TreeDataProvider<SystemItem> {
     const item = new SystemItem(
       'Git',
       'Not installed',
-      new vscode.ThemeIcon('cloud-download', new vscode.ThemeColor('notificationsWarningIcon.foreground')),
+      rowIcon('source-control', 'warn'),
       'system-git-missing'
     );
     item.tooltip = new vscode.MarkdownString(
@@ -547,16 +546,13 @@ export class SystemProvider implements vscode.TreeDataProvider<SystemItem> {
       return this.buildSetUpMachineItem();
     }
     const doctor = this.doctorPart(scope);
-    const doctorCommand = { command: 'amadeus-aidlc.doctor', title: 'Run Health Check' };
+
+    const healthIcon = scope === 'machine' ? 'heart' : 'pulse';
 
     if (doctor) {
       const summary = summarizeDoctorHealth(doctor);
       const state = issues.length > 0 ? 'fail' : summary.state;
-      const icon = state === 'pass'
-        ? new vscode.ThemeIcon('heart', new vscode.ThemeColor('testing.iconPassed'))
-        : state === 'warn'
-          ? new vscode.ThemeIcon('warning', new vscode.ThemeColor('notificationsWarningIcon.foreground'))
-          : new vscode.ThemeIcon('error', new vscode.ThemeColor('testing.iconFailed'));
+      const icon = rowIcon(healthIcon, state === 'pass' ? 'ok' : state);
       const item = new SystemItem(label, summary.description, icon, `${contextPrefix}-${state}`);
       if (issues.length > 0 || doctor.checks.some((c) => !c.passed)) {
         item.collapsibleState = vscode.TreeItemCollapsibleState.Expanded;
@@ -565,39 +561,36 @@ export class SystemProvider implements vscode.TreeDataProvider<SystemItem> {
       if (issues.length > 0) {
         lines.push('', ...issues.map((i) => `- ${i}`));
       }
-      lines.push('', '*Click to run the health check again.*');
+      lines.push('', 'Run the health check again with the button on this row.');
       item.tooltip = new vscode.MarkdownString(lines.join('\n'));
-      item.command = doctorCommand;
       return item;
     }
 
     if (issues.length === 0) {
       const item = new SystemItem(
         label,
-        'Prerequisites met — click to check',
-        new vscode.ThemeIcon('heart', new vscode.ThemeColor('testing.iconPassed')),
+        'Prerequisites met',
+        rowIcon(healthIcon, 'ok'),
         `${contextPrefix}-ok`
       );
       item.tooltip = new vscode.MarkdownString(
         scope === 'machine' && lastDoctorResult()
-          ? '**Prerequisites met.**\n\nThe last doctor run named no machine checks, so they show under Workspace Health.\n\n*Click to run the full `/aidlc --doctor` health check.*'
-          : '**Prerequisites met.**\n\n*Click to run the full `/aidlc --doctor` health check.*'
+          ? '**Prerequisites met.**\n\nThe last doctor run named no machine checks, so they show under Workspace Health.\n\nRun the full `/aidlc --doctor` health check with the button on this row.'
+          : '**Prerequisites met.**\n\nRun the full `/aidlc --doctor` health check with the button on this row.'
       );
-      item.command = doctorCommand;
       return item;
     }
 
     const item = new SystemItem(
       label,
-      `${issues.length} issue(s) — click to check`,
-      new vscode.ThemeIcon('error', new vscode.ThemeColor('testing.iconFailed')),
+      `${issues.length} issue(s)`,
+      rowIcon(healthIcon, 'fail'),
       `${contextPrefix}-failing`
     );
     item.collapsibleState = vscode.TreeItemCollapsibleState.Expanded;
     item.tooltip = new vscode.MarkdownString(
-      `**Issues found:**\n\n${issues.map((i) => `- ${i}`).join('\n')}\n\n*Click to run the full health check.*`
+      `**Issues found:**\n\n${issues.map((i) => `- ${i}`).join('\n')}\n\nRun the full health check with the button on this row.`
     );
-    item.command = doctorCommand;
     return item;
   }
 
@@ -609,7 +602,7 @@ export class SystemProvider implements vscode.TreeDataProvider<SystemItem> {
     const item = new SystemItem(
       'Set Up My Machine',
       this.cliMissing ? 'Install the aidlc CLI' : 'Install bun',
-      new vscode.ThemeIcon('tools', new vscode.ThemeColor('notificationsWarningIcon.foreground')),
+      rowIcon('tools', 'warn'),
       'system-health-machine-setup'
     );
     item.tooltip = new vscode.MarkdownString(
@@ -684,7 +677,7 @@ export class SystemProvider implements vscode.TreeDataProvider<SystemItem> {
       const item = new SystemItem(
         'Installed CLI',
         'Unknown',
-        new vscode.ThemeIcon('question'),
+        rowIcon('terminal'),
         'system-version-unknown'
       );
       item.tooltip = new vscode.MarkdownString(
@@ -702,7 +695,7 @@ export class SystemProvider implements vscode.TreeDataProvider<SystemItem> {
       const item = new SystemItem(
         'Installed CLI',
         'Not installed',
-        new vscode.ThemeIcon('warning', new vscode.ThemeColor('notificationsWarningIcon.foreground')),
+        rowIcon('terminal', 'warn'),
         'system-version-absent'
       );
       item.tooltip = new vscode.MarkdownString(
@@ -715,7 +708,7 @@ export class SystemProvider implements vscode.TreeDataProvider<SystemItem> {
       const item = new SystemItem(
         'CLI Update Available',
         `${variant} ${currentVersion ?? '?'} → ${latestVersion} — Update CLI`,
-        new vscode.ThemeIcon('cloud-download', new vscode.ThemeColor('notificationsInfoIcon.foreground')),
+        rowIcon('arrow-circle-up', 'info'),
         'system-update'
       );
       item.tooltip = new vscode.MarkdownString(
@@ -729,7 +722,7 @@ export class SystemProvider implements vscode.TreeDataProvider<SystemItem> {
       const item = new SystemItem(
         'Installed CLI',
         'Version unknown',
-        new vscode.ThemeIcon('warning', new vscode.ThemeColor('notificationsWarningIcon.foreground')),
+        rowIcon('terminal', 'warn'),
         'system-version-unknown'
       );
       item.tooltip = new vscode.MarkdownString(
@@ -742,7 +735,7 @@ export class SystemProvider implements vscode.TreeDataProvider<SystemItem> {
     const item = new SystemItem(
       'Installed CLI',
       `${variant} ${currentVersion}`,
-      new vscode.ThemeIcon('verified-filled', new vscode.ThemeColor('testing.iconPassed')),
+      rowIcon('terminal', 'ok'),
       'system-version-current'
     );
     item.tooltip = new vscode.MarkdownString(
@@ -759,28 +752,41 @@ export class SystemProvider implements vscode.TreeDataProvider<SystemItem> {
       const item = new SystemItem(
         'AIDLC Framework',
         this.repoVersion,
-        new vscode.ThemeIcon('tag', new vscode.ThemeColor('charts.blue')),
+        rowIcon('tag', 'ok'),
         'system-repo-version'
       );
       item.tooltip = new vscode.MarkdownString(
-        `**AIDLC Framework: \`${this.repoVersion}\`**\n\nThe AIDLC framework-rules version configured in this repo (\`AIDLC_VERSION\` in \`${this.versionFilePath()}\`).\n\nThis is the version of the rules in this project — distinct from the installed CLI in the Machine section. The two can legitimately differ.\n\n*Click to refresh this workspace against the installed CLI (\`aidlc config\`).*`
+        `**AIDLC Framework: \`${this.repoVersion}\`**\n\nThe AIDLC framework-rules version configured in this repo (\`AIDLC_VERSION\` in \`${this.versionFilePath()}\`).\n\nThis is the version of the rules in this project — distinct from the installed CLI in the Machine section. The two can legitimately differ.\n\nTo refresh this workspace against the installed CLI (\`aidlc config\`), use the button on this row.`
       );
-      item.command = { command: 'amadeus-aidlc.updateWorkspace', title: 'Refresh Workspace' };
       return item;
     }
 
     const item = new SystemItem(
       'AIDLC Framework',
       'Not configured',
-      new vscode.ThemeIcon('circle-slash', new vscode.ThemeColor('descriptionForeground')),
+      rowIcon('tag', 'off'),
       'system-repo-version-na'
     );
     item.tooltip = new vscode.MarkdownString(
-      '**No repo framework-rules version.**\n\nThis repo has no readable `' + this.versionFilePath() + '` (`AIDLC_VERSION` constant). This is distinct from the installed CLI in the Machine section.\n\n*Click to configure this workspace with the installed CLI (`aidlc config`).*'
+      '**No repo framework-rules version.**\n\nThis repo has no readable `' + this.versionFilePath() + '` (`AIDLC_VERSION` constant). This is distinct from the installed CLI in the Machine section.\n\nTo configure this workspace with the installed CLI (`aidlc config`), use the button on this row.'
     );
-    item.command = { command: 'amadeus-aidlc.updateWorkspace', title: 'Refresh Workspace' };
     return item;
   }
+}
+
+type RowState = 'ok' | 'warn' | 'fail' | 'info' | 'off';
+
+const ROW_STATE_COLORS: Record<RowState, string> = {
+  ok: 'testing.iconPassed',
+  warn: 'notificationsWarningIcon.foreground',
+  fail: 'testing.iconFailed',
+  info: 'notificationsInfoIcon.foreground',
+  off: 'descriptionForeground',
+};
+
+/** Each row keeps its own icon; the colour gives its status. Actions are row buttons, not icons. */
+function rowIcon(id: string, state?: RowState): vscode.ThemeIcon {
+  return state ? new vscode.ThemeIcon(id, new vscode.ThemeColor(ROW_STATE_COLORS[state])) : new vscode.ThemeIcon(id);
 }
 
 export class SystemItem extends vscode.TreeItem {
