@@ -25,7 +25,6 @@ import {
   INSTALLER_TERMINAL_NAME,
   reportsConfigConflict,
 } from './installCommands';
-import { readAidlcInstall } from './aidlcInstallReader';
 import { detectCliPresence } from './cliPresence';
 import { refreshToolPath } from './toolPath';
 import {
@@ -36,7 +35,6 @@ import {
   installsDisplayName,
   WorkspaceInstall,
 } from './harnessLayout';
-import { classifyVariant } from './variantDetector';
 import {
   applyPathExport,
   buildPathExportBlock,
@@ -143,26 +141,25 @@ export class RuleLoader {
    * workspace.
    *
    * Strategy (in priority order):
-   *  1. AUTHORITATIVE — on-disk install metadata (`readAidlcInstall()`): the
-   *     installer's own `aidlc.settings.json` / `versions/<ver>/version.json`
-   *     carry the real variant and keep working even when the `aidlc` binary
-   *     can't be executed (e.g. the F5 host). This OVERRIDES a stale persisted
-   *     value and reconciles the cache so it self-heals.
+   *  1. AUTHORITATIVE — the installed `aidlc` CLI (detectCliPresence): its
+   *     on-disk install metadata (`aidlc.settings.json` /
+   *     `versions/<ver>/version.json`, readable even when the binary can't be
+   *     executed, e.g. the F5 host), else what its `--version` reports (a
+   *     plain semver is AWS). A machine has one `aidlc`, so this OVERRIDES a
+   *     stale persisted value and reconciles the cache so it self-heals.
    *  2. Persisted variant id in workspaceState (set by setVariant()).
-   *  3. File heuristic: `.kiro/tools/aidlc-utility.ts` present → Amadeus;
-   *     AWS native does not ship this file.
-   *  4. Binary `--version` probe: classify the stdout (amadeus vs a plain
-   *     awslabs semver → AWS).
-   *  5. Default AWS (no persistence).
+   *  3. File heuristic, with no CLI to ask: `.kiro/tools/aidlc-utility.ts`
+   *     present → Amadeus (see below for why it is weak).
+   *  4. Default AWS (no persistence).
    *
    * Returns the resolved variant so callers (extension.ts) can sync it into
    * other services (e.g. UpdateChecker) immediately.
    */
   async restoreVariant(): Promise<AidlcVariant> {
-    // 1. AUTHORITATIVE: on-disk install metadata.
-    const install = await readAidlcInstall();
-    if (install) {
-      this.setResolved(install.variantId, 'on-disk install metadata');
+    // 1. AUTHORITATIVE: the installed CLI.
+    const presence = await detectCliPresence().catch(() => null);
+    if (presence?.present && presence.variantId) {
+      this.setResolved(presence.variantId, `the installed aidlc CLI (${presence.source})`);
       return this.activeVariant;
     }
 
@@ -178,9 +175,9 @@ export class RuleLoader {
 
     // 3. File heuristic: the bun tool entry point marks an Amadeus/custom clone.
     //    A weak guess: core ships aidlc-utility.ts in every harness's engine
-    //    dir, AWS Kiro installs included, so with no install metadata and no
-    //    saved variant an AWS Kiro project is taken for Amadeus. Only `.kiro/`
-    //    is checked, so AWS copilot projects (`.aidlc/`) at least are not.
+    //    dir, AWS Kiro installs included, so it is only used when there is no
+    //    CLI to ask (step 1) and no saved variant. Only `.kiro/` is checked,
+    //    so AWS copilot projects (`.aidlc/`) at least are not taken for it.
     const workspaceFolder = vscode.workspace.workspaceFolders?.[0];
     if (workspaceFolder) {
       const bunToolUri = vscode.Uri.joinPath(
@@ -193,19 +190,7 @@ export class RuleLoader {
       } catch { /* not found — not an Amadeus clone, fall through */ }
     }
 
-    // 4. Binary `--version` probe (bare PATH).
-    try {
-      const { stdout } = await Shell.run('aidlc --version', { timeout: 10000 });
-      const classified = classifyVariant(stdout, '');
-      if (classified.variantId === 'amadeus') {
-        this.setResolved('amadeus', 'binary --version probe');
-        return this.activeVariant;
-      }
-      // Plain awslabs semver → AWS default (no persistence).
-      this.outputChannel?.appendLine('Variant resolved to AWS from binary --version probe');
-    } catch { /* binary not runnable */ }
-
-    // 5. Default: AWS (or unconfigured workspace). No persistence.
+    // 4. Default: AWS (or unconfigured workspace). No persistence.
     this.outputChannel?.appendLine('Variant resolved to AWS default (no signal matched)');
     return this.activeVariant; // already getDefaultVariant() (aws)
   }

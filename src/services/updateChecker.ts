@@ -158,7 +158,9 @@ export class UpdateChecker {
     }
 
     // CLI present → the CLI's own update check is the only source of truth.
-    return this.checkViaCliUpdateCheck(variant);
+    // The row is labelled by what the CLI is (a machine has one `aidlc`), not
+    // by the workspace's variant, which can be a guess (RuleLoader.restoreVariant).
+    return this.checkViaCliUpdateCheck(variant, presence.variantId);
   }
 
   /**
@@ -171,7 +173,11 @@ export class UpdateChecker {
    * update --check` ERRORS, latest degrades to 'unknown' and updateAvailable to
    * false (we do NOT silently scrape a feed/GitHub — there is none anymore).
    */
-  private async checkViaCliUpdateCheck(variant: AidlcVariant): Promise<VersionInfo> {
+  private async checkViaCliUpdateCheck(
+    variant: AidlcVariant,
+    cliVariantId: 'aws' | 'amadeus' | null
+  ): Promise<VersionInfo> {
+    const variantDisplayId = cliVariantId ?? describeVariant(variant);
     const binExpr = await this.resolveAidlcBinaryExpr();
 
     // Current version first (independent of the --check result).
@@ -207,7 +213,7 @@ export class UpdateChecker {
         currentVersion,
         latestVersion: 'unknown',
         updateAvailable: false,
-        variantDisplayId: describeVariant(variant),
+        variantDisplayId,
       };
       this.cachedVersionInfo = info;
       this.lastChecked = Date.now();
@@ -246,7 +252,7 @@ export class UpdateChecker {
       currentVersion,
       latestVersion,
       updateAvailable,
-      variantDisplayId: describeVariant(variant),
+      variantDisplayId,
     };
 
     this.cachedVersionInfo = info;

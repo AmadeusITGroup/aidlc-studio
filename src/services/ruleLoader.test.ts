@@ -170,9 +170,15 @@ describe('isWorkspaceConfigured', () => {
 });
 
 describe('launchAmadeusInstaller (README section 1, interactive terminal)', () => {
+  // Placeholder installer locations: the commands are built from the variant's URLs.
+  const installScriptUrl = {
+    unix: 'https://installer.example.invalid/scripts/install-aidlc.sh',
+    windows: 'https://installer.example.invalid/scripts/install-aidlc.ps1',
+  };
+  const variant = () => ({ ...getVariant('amadeus'), installScriptUrl });
   const winCmd =
     '$f = Join-Path $env:TEMP "install-aidlc.ps1"; ' +
-    'curl.exe -fsSL https://repository.rnd.amadeus.net/artifactory/generic-prod-aidlc-nce/amadeus-aidlc/scripts/install-aidlc.ps1 -o $f; ' +
+    `curl.exe -fsSL ${installScriptUrl.windows} -o $f; ` +
     'powershell -ExecutionPolicy Bypass -File $f; Remove-Item $f; ' +
     'if ($LASTEXITCODE -eq 0) { exit }';
 
@@ -180,7 +186,7 @@ describe('launchAmadeusInstaller (README section 1, interactive terminal)', () =
     const calls: string[] = [];
     shellRun = async (c) => { calls.push(c); return { stdout: '', stderr: '' }; };
     const loader = new RuleLoader(makeContext());
-    loader.setVariant(getVariant('amadeus'));
+    loader.setVariant(variant());
     await withPlatform('win32', () => { loader.launchAmadeusInstaller(); });
     expect(terminals).toHaveLength(1);
     expect(terminals[0].opts).toEqual({ name: 'AIDLC Installer', shellPath: 'powershell.exe' });
@@ -193,12 +199,10 @@ describe('launchAmadeusInstaller (README section 1, interactive terminal)', () =
     for (const platform of ['darwin', 'linux'] as const) {
       terminals.length = 0;
       const loader = new RuleLoader(makeContext());
-      loader.setVariant(getVariant('amadeus'));
+      loader.setVariant(variant());
       await withPlatform(platform, () => { loader.launchAmadeusInstaller(); });
       expect(terminals[0].opts).toEqual({ name: 'AIDLC Installer', shellPath: '/bin/bash' });
-      expect(terminals[0].sent).toEqual([
-        'bash <(curl -fsSL https://repository.rnd.amadeus.net/artifactory/generic-prod-aidlc-nce/amadeus-aidlc/scripts/install-aidlc.sh) && exit',
-      ]);
+      expect(terminals[0].sent).toEqual([`bash <(curl -fsSL ${installScriptUrl.unix}) && exit`]);
     }
   });
 });
@@ -628,10 +632,24 @@ describe('restoreVariant', () => {
     expect(variant.id).toBe('aws');
   });
 
-  it('keeps the legacy .kiro/tools/aidlc-utility.ts heuristic', async () => {
+  it('keeps the legacy .kiro/tools/aidlc-utility.ts heuristic when there is no CLI to ask', async () => {
     existingPaths.add('/ws/.kiro/tools/aidlc-utility.ts');
     const loader = new RuleLoader(makeContext());
     expect((await loader.restoreVariant()).id).toBe('amadeus');
+  });
+
+  it('an AWS CLI wins over the .kiro heuristic and a stale saved variant (AWS Kiro project)', async () => {
+    // AWS writes no ~/.aidlc metadata on macOS / Linux: its --version is the signal.
+    existingPaths.add('/ws/.kiro/tools/aidlc-utility.ts');
+    stamp('kiro-ide', '.kiro');
+    workspaceState.set('aidlc.variantId', 'amadeus');
+    shellRun = async (cmd) =>
+      cmd.includes('--version')
+        ? { stdout: 'aidlc 2.11.5 (runtime 2.11.5)', stderr: '' }
+        : Promise.reject(new Error('no'));
+    const loader = new RuleLoader(makeContext());
+    expect((await loader.restoreVariant()).id).toBe('aws');
+    expect(workspaceState.get('aidlc.variantId')).toBe('aws');
   });
 
   it('restores a persisted amadeus variant', async () => {
@@ -652,7 +670,7 @@ describe('restoreVariant', () => {
 
   it('falls back to the binary probe / aws default when nothing persisted and no on-disk metadata', async () => {
     // Nothing persisted, no on-disk metadata, binary reports a plain awslabs
-    // semver → AWS default (unchanged behavior).
+    // semver → AWS.
     shellRun = async (cmd) =>
       cmd.includes('--version')
         ? { stdout: 'aidlc 2.9.1', stderr: '' }
