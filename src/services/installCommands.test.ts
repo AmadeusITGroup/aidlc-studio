@@ -67,6 +67,9 @@ describe('aidlcBinaryCandidates', () => {
     process.env.LOCALAPPDATA = 'D:\\CustomAppData';
     try {
       expect(aidlcBinaryCandidates('win32', 'C:\\Users\\dev')).toEqual([
+        // The installers write aidlc.exe and aidlc.cmd: an exists check needs the extension.
+        'D:\\CustomAppData\\aidlc\\bin\\aidlc.exe',
+        'D:\\CustomAppData\\aidlc\\bin\\aidlc.cmd',
         'D:\\CustomAppData\\aidlc\\bin\\aidlc',
         'C:\\Users\\dev\\.aidlc\\bin\\aidlc.exe',
         'D:\\CustomAppData\\aidlc\\aidlc.exe',
@@ -85,6 +88,8 @@ describe('aidlcBinaryCandidates', () => {
     delete process.env.LOCALAPPDATA;
     try {
       expect(aidlcBinaryCandidates('win32', 'C:\\Users\\dev')).toEqual([
+        'C:\\Users\\dev\\AppData\\Local\\aidlc\\bin\\aidlc.exe',
+        'C:\\Users\\dev\\AppData\\Local\\aidlc\\bin\\aidlc.cmd',
         'C:\\Users\\dev\\AppData\\Local\\aidlc\\bin\\aidlc',
         'C:\\Users\\dev\\.aidlc\\bin\\aidlc.exe',
         'C:\\Users\\dev\\AppData\\Local\\aidlc\\aidlc.exe',

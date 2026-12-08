@@ -325,7 +325,7 @@ describe.skipIf(process.env.AIDLC_E2E !== '1')('real `aidlc config` output', () 
   // The two names Studio passes for a new project, which every release accepts.
   it.each(['copilot', 'kiro-ide'] as const)('detects a project configured with --harness %s', async (h) => {
     const ws = project([], { memory: false });
-    // Windows: `aidlc` has no .exe extension, so it only resolves through a shell.
+    // Windows: older releases install only an `aidlc.cmd` launcher, which only resolves through a shell.
     const run = { cwd: ws.fsPath, stdio: 'ignore' as const, shell: process.platform === 'win32' };
     const distribution = () =>
       JSON.parse(readFileSync(join(ws.fsPath, LAYOUT[h].engine, 'tools', 'data', 'aidlc-stamp.json'), 'utf-8')).distribution;

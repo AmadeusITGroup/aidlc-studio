@@ -33,16 +33,20 @@ export function buildNativeInstallCommand(platform: NodeJS.Platform, scriptUrl: 
  * to call the freshly-installed binary by absolute path when it isn't yet on
  * PATH in the current process.
  *
- * Windows: the AWS installer puts the binary at
- *   %LOCALAPPDATA%\aidlc\bin\aidlc   (no .exe extension, inside a bin\ subdir)
- * The legacy guess of aidlc.exe at the root is kept as a fallback.
+ * Windows: the installers put the binary in %LOCALAPPDATA%\aidlc\bin as
+ * aidlc.exe, beside an aidlc.cmd launcher (older releases write only the
+ * .cmd). The files must be named with their extension: these paths are also
+ * checked with an exists test, which does not try PATHEXT the way a shell
+ * does. The extensionless name and the legacy guesses are kept as fallbacks.
  */
 export function aidlcBinaryCandidates(platform: NodeJS.Platform, home: string): string[] {
   if (platform === 'win32') {
     const localAppData = process.env.LOCALAPPDATA ?? path.win32.join(home, 'AppData', 'Local');
+    const binDir = path.win32.join(localAppData, 'aidlc', 'bin');
     return [
-      // Actual install location used by the AWS native installer (v2+)
-      path.win32.join(localAppData, 'aidlc', 'bin', 'aidlc'),
+      path.win32.join(binDir, 'aidlc.exe'),
+      path.win32.join(binDir, 'aidlc.cmd'),
+      path.win32.join(binDir, 'aidlc'),
       // Legacy / fallback guesses
       path.win32.join(home, '.aidlc', 'bin', 'aidlc.exe'),
       path.win32.join(localAppData, 'aidlc', 'aidlc.exe'),
