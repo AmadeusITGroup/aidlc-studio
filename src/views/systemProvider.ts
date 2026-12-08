@@ -81,6 +81,7 @@ export class SystemProvider implements vscode.TreeDataProvider<SystemItem> {
     // Setup is "done" only when the framework and bun are present
     const setupDone = this.setupConfigured && this.bunInstalled;
     await vscode.commands.executeCommand('setContext', 'amadeus-aidlc.setupDone', setupDone);
+    await vscode.commands.executeCommand('setContext', 'amadeus-aidlc.workspaceConfigured', this.setupConfigured);
 
     // Render the fast results right away.
     this.refresh();

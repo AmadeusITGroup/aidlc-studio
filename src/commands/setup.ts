@@ -31,6 +31,8 @@ import {
 /** Sets up this editor's harness beside the project's installed ones. */
 const ADD_EDITOR_HARNESS = "Add this editor's harness";
 
+const CLI_PREREQUISITE = 'the aidlc CLI';
+
 export class SetupCommand {
   /** How this run configures an installed project, as chosen in its first prompt. */
   private configureOptions: ConfigureOptions = {};
@@ -68,6 +70,20 @@ export class SetupCommand {
       // this project. The variant picker appears ONLY when no CLI exists.
       const presence = await detectCliPresence();
       const cliVariant = presence.present ? getVariant(presence.variantId ?? 'aws') : null;
+
+      // A set-up workspace on a machine missing bun or the CLI: set the
+      // machine up only, never offer to reinstall the workspace.
+      if (isConfigured) {
+        const missing = await this.missingMachinePrerequisites(presence.present);
+        if (missing.length > 0) {
+          this.outputChannel.appendLine(
+            `AIDLC is already set up in this workspace; this machine is missing ${missing.join(' and ')}. ` +
+            'Setting the machine up only: the workspace is left as is.'
+          );
+          await this.setUpMachine(missing.includes(CLI_PREREQUISITE));
+          return;
+        }
+      }
 
       const names = installs.length > 0 ? installsDisplayName(installs) : null;
       const mismatch = installs.length > 0 && !installs.some((install) => installMatchesHost(install));
@@ -201,6 +217,10 @@ export class SetupCommand {
    */
   async installCli(): Promise<void> {
     if ((await detectCliPresence()).present) {
+      if (!(await new BunInstaller(this.outputChannel).check()).installed) {
+        await this.installBunOnly();
+        return;
+      }
       const action = await vscode.window.showInformationMessage(
         'The aidlc CLI is already installed on this machine.',
         'Check for Updates'
@@ -264,6 +284,42 @@ export class SetupCommand {
       const message = error instanceof Error ? error.message : String(error);
       this.outputChannel.appendLine(`\nCLI install failed: ${message}`);
       vscode.window.showErrorMessage(`AI-DLC CLI install failed: ${message}`);
+    }
+  }
+
+  /** What this machine lacks to run the workspace's AIDLC: bun, and the CLI when the variant has one. */
+  private async missingMachinePrerequisites(cliPresent: boolean): Promise<string[]> {
+    const missing: string[] = [];
+    if (!(await new BunInstaller(this.outputChannel).check()).installed) {
+      missing.push('bun');
+    }
+    if (!cliPresent && this.ruleLoader.variant.installMethod !== 'git-clone-copy') {
+      missing.push(CLI_PREREQUISITE);
+    }
+    return missing;
+  }
+
+  /** Install the CLI (which brings bun) when it is missing, else bun only. */
+  private async setUpMachine(cliMissing: boolean): Promise<void> {
+    if (cliMissing) {
+      await this.installCli();
+    } else {
+      await this.installBunOnly();
+    }
+  }
+
+  private async installBunOnly(): Promise<void> {
+    this.outputChannel.appendLine('');
+    this.outputChannel.appendLine('=== Install bun ===');
+    const installed = await vscode.window.withProgress(
+      { location: vscode.ProgressLocation.Notification, title: 'Installing bun', cancellable: false },
+      () => this.ensureBun()
+    );
+    await this.onStatusChange();
+    if (installed) {
+      vscode.window.showInformationMessage('bun installed. This machine now meets the AIDLC requirements.');
+    } else {
+      vscode.window.showErrorMessage('bun install failed. Install manually: https://bun.sh/docs/installation');
     }
   }
 

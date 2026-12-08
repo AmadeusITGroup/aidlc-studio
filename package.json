@@ -289,8 +289,13 @@
       },
       {
         "view": "amadeus-aidlc.workflowProgress",
-        "when": "!amadeus-aidlc.setupDone",
+        "when": "!amadeus-aidlc.setupDone && !amadeus-aidlc.workspaceConfigured",
         "contents": "Please set up AIDLC to continue.\n[Set Up AIDLC](command:amadeus-aidlc.setup)\n\nUse the System panel above to check status."
+      },
+      {
+        "view": "amadeus-aidlc.workflowProgress",
+        "when": "!amadeus-aidlc.setupDone && amadeus-aidlc.workspaceConfigured",
+        "contents": "AIDLC is set up in this workspace, but this machine is missing a prerequisite.\n[Set Up Machine](command:amadeus-aidlc.setup)\n\nSee Machine in the System panel above. The workspace is left as is."
       }
     ],
     "menus": {

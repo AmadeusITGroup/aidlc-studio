@@ -98,10 +98,11 @@ vi.mock('../services/aidlcCli', () => ({
 }));
 
 const bunChecks = { count: 0 };
+const bunState = { installed: true, installs: 0 };
 vi.mock('../services/bunInstaller', () => ({
   BunInstaller: class {
-    async check() { bunChecks.count++; return { installed: true, version: '1.0.0' }; }
-    async install() { return true; }
+    async check() { bunChecks.count++; return { installed: bunState.installed, version: bunState.installed ? '1.0.0' : undefined }; }
+    async install() { bunState.installs++; bunState.installed = true; return true; }
   },
 }));
 
@@ -200,6 +201,8 @@ function makeRuleLoader(opts: {
 }
 
 beforeEach(() => {
+  bunState.installed = true;
+  bunState.installs = 0;
   calls.length = 0;
   configureOptionsSeen.length = 0;
   warningChoice = undefined;
@@ -646,7 +649,72 @@ describe("SetupCommand — this editor's engine dir holds another harness", () =
   });
 });
 
+describe('SetupCommand — set-up workspace, machine missing prerequisites', () => {
+  const copilot: Install = { engineDir: '.aidlc', harness: 'copilot', productName: 'GitHub Copilot' };
+
+  it('CLI missing: installs the CLI only, never offers to reinstall the workspace', async () => {
+    cliPresent = false;
+    quickPickId = 'amadeus';
+    const cmd = new SetupCommand(
+      makeRuleLoader({ configured: true, install: copilot, installerInstallsCli: true }),
+      makeOutputChannel(),
+      async () => undefined
+    );
+
+    await cmd.execute();
+
+    expect(warnings.some((m) => m.includes('already installed in this workspace'))).toBe(false);
+    expect(calls).toContain('launchAmadeusInstaller');
+    expect(calls).not.toContain('configureWorkspaceForVariant');
+    expect(infos).toContain('AI-DLC CLI installed.');
+  });
+
+  it('CLI present, bun missing: installs bun only', async () => {
+    cliPresent = true;
+    detectedVariantId = 'amadeus';
+    bunState.installed = false;
+    const cmd = new SetupCommand(
+      makeRuleLoader({ configured: true, install: copilot }),
+      makeOutputChannel(),
+      async () => undefined
+    );
+
+    await cmd.execute();
+
+    expect(bunState.installs).toBe(1);
+    expect(warnings).toEqual([]);
+    expect(calls).not.toContain('launchAmadeusInstaller');
+    expect(calls).not.toContain('configureWorkspaceForVariant');
+  });
+
+  it('nothing missing: still offers the reinstall choices', async () => {
+    cliPresent = true;
+    detectedVariantId = 'aws';
+    const cmd = new SetupCommand(
+      makeRuleLoader({ configured: true, install: copilot }),
+      makeOutputChannel(),
+      async () => undefined
+    );
+
+    await cmd.execute();
+
+    expect(warningButtons).toContain('Reinstall (overwrite)');
+  });
+});
+
 describe('SetupCommand — installCli (Machine section)', () => {
+  it('CLI installed but bun missing: installs bun only', async () => {
+    cliPresent = true;
+    detectedVariantId = 'amadeus';
+    bunState.installed = false;
+    const cmd = new SetupCommand(makeRuleLoader(), makeOutputChannel(), async () => undefined);
+
+    await cmd.installCli();
+
+    expect(bunState.installs).toBe(1);
+    expect(calls).not.toContain('launchAmadeusInstaller');
+  });
+
   it('CLI already installed: launches no installer, offers an update check', async () => {
     cliPresent = true;
     detectedVariantId = 'amadeus';
