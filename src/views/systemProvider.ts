@@ -5,17 +5,26 @@ import { BunInstaller } from '../services/bunInstaller';
 import { GitInstaller } from '../services/gitInstaller';
 import { readRepoAidlcVersion } from '../services/repoVersionReader';
 import { harnessDisplayName, InstalledHarness, installsDisplayName } from '../services/harnessLayout';
-import { DoctorCheck } from '../services/doctorParser';
-import { lastDoctorResult, onDoctorResult, summarizeDoctorHealth } from '../services/doctorStatus';
+import { DoctorCheck, DoctorResult } from '../services/doctorParser';
+import {
+  lastDoctorResult,
+  onDoctorResult,
+  splitDoctorResult,
+  summarizeDoctorHealth,
+} from '../services/doctorStatus';
+
+type HealthScope = 'machine' | 'workspace';
 
 /**
- * System view — shows setup/health/bun/version status.
- * Every item is click-to-act:
- *   - Setup not done → click installs AIDLC
- *   - bun missing    → click installs bun
- *   - Health         → click runs /aidlc --doctor; after a doctor run it
- *                      shows the result and expands to the checks needing attention
- *   - Version        → click checks for updates; "Update Now" when available
+ * System view — two collapsible sections, then Analytics and Documentation:
+ *   - Machine:   Git, bun, the installed `aidlc` CLI, and Machine Health
+ *   - Workspace: Setup (harnesses), the AIDLC Framework version, and Workspace Health
+ * Every row is click-to-act:
+ *   - Setup not done → click sets the workspace up
+ *   - bun/Git/CLI missing → click installs it
+ *   - Health → click runs /aidlc --doctor; after a doctor run it shows the
+ *              result and expands to the checks needing attention
+ *   - Installed CLI → click checks for updates; "Update CLI" when available
  */
 export class SystemProvider implements vscode.TreeDataProvider<SystemItem> {
   private _onDidChangeTreeData = new vscode.EventEmitter<SystemItem | undefined | void>();
@@ -115,25 +124,71 @@ export class SystemProvider implements vscode.TreeDataProvider<SystemItem> {
   }
 
   async getChildren(element?: SystemItem): Promise<SystemItem[]> {
-    if (element) {
-      return element.contextValue?.startsWith('system-health') ? this.buildHealthChildren() : [];
+    const context = element?.contextValue ?? '';
+    if (!element) {
+      return [
+        this.buildMachineSection(),
+        this.buildWorkspaceSection(),
+        this.buildAnalyticsItem(),
+        this.buildDocsItem(),
+      ];
     }
-
-    const items: SystemItem[] = [];
-
-    items.push(this.buildSetupItem());
-    items.push(this.buildBunItem());
-    items.push(this.buildGitItem());
-    items.push(this.buildHealthItem());
-    items.push(this.buildVersionItem());
-    items.push(this.buildRepoVersionItem());
-    items.push(this.buildAnalyticsItem());
-    items.push(this.buildDocsItem());
-
-    return items;
+    if (context.startsWith('system-section-machine')) {
+      return [this.buildGitItem(), this.buildBunItem(), this.buildVersionItem(), this.buildHealthItem('machine')];
+    }
+    if (context.startsWith('system-section-workspace')) {
+      return [this.buildSetupItem(), this.buildRepoVersionItem(), this.buildHealthItem('workspace')];
+    }
+    if (context.startsWith('system-health-machine')) {
+      return this.buildHealthChildren('machine');
+    }
+    if (context.startsWith('system-health-workspace')) {
+      return this.buildHealthChildren('workspace');
+    }
+    return [];
   }
 
   // --- Item builders ---
+
+  private buildMachineSection(): SystemItem {
+    const missing = [
+      this.gitInstalled === false ? 'Git' : null,
+      this.bunInstalled === false ? 'bun' : null,
+      this.versionInfo?.cliAbsent ? 'aidlc CLI' : null,
+    ].filter((m): m is string => m !== null);
+    const item = new SystemItem(
+      'Machine',
+      missing.length > 0 ? `Missing: ${missing.join(', ')}` : 'Git, bun, aidlc CLI',
+      new vscode.ThemeIcon('device-desktop'),
+      this.versionInfo?.cliAbsent ? 'system-section-machine-cli-missing' : 'system-section-machine'
+    );
+    item.id = 'system-section-machine';
+    item.collapsibleState = vscode.TreeItemCollapsibleState.Expanded;
+    item.tooltip = new vscode.MarkdownString(
+      '**Machine**\n\nWhat AI-DLC needs on this machine, shared by every workspace: Git, bun and the `aidlc` CLI.'
+    );
+    return item;
+  }
+
+  private buildWorkspaceSection(): SystemItem {
+    const description = this.setupConfigured === null
+      ? 'Checking...'
+      : this.setupConfigured
+        ? (this.installs.length > 0 ? `Set up (${installsDisplayName(this.installs)})` : 'Set up')
+        : 'Not set up';
+    const item = new SystemItem(
+      'Workspace',
+      description,
+      new vscode.ThemeIcon('root-folder'),
+      'system-section-workspace'
+    );
+    item.id = 'system-section-workspace';
+    item.collapsibleState = vscode.TreeItemCollapsibleState.Expanded;
+    item.tooltip = new vscode.MarkdownString(
+      '**Workspace**\n\nAI-DLC in this workspace: its harnesses, its framework version and its health.'
+    );
+    return item;
+  }
 
   private buildDocsItem(): SystemItem {
     const item = new SystemItem(
@@ -188,21 +243,21 @@ export class SystemProvider implements vscode.TreeDataProvider<SystemItem> {
           : '') +
         '.\n\n`/aidlc` is available in the AI chat.\n\n*Click to reinstall.*'
       );
-      item.command = { command: 'amadeus-aidlc.setup', title: 'Reinstall AIDLC' };
+      item.command = { command: 'amadeus-aidlc.setup', title: 'Set Up AIDLC Workspace' };
       return item;
     }
 
     // Not configured — click sets up
     const item = new SystemItem(
       'Setup',
-      'Not installed — click to set up',
+      'Not set up — click to set up',
       new vscode.ThemeIcon('cloud-download', new vscode.ThemeColor('notificationsWarningIcon.foreground')),
       'system-setup-missing'
     );
     item.tooltip = new vscode.MarkdownString(
-      '**AIDLC is not installed.**\n\nClick to install the AI-DLC framework:\n- Pick a variant (AWS open source by default)\n- Installs the framework into `aidlc/` and the AI tool folder (`.kiro/`, or `.github/` and `.aidlc/` for copilot)\n- Runs `/aidlc --doctor` to verify\n\n*Click to start initial setup.*'
+      '**AIDLC is not set up in this workspace.**\n\nClick to set the workspace up:\n- Installs the `aidlc` CLI first if this machine has none, then carries on\n- Installs the framework into `aidlc/` and the AI tool folder (`.kiro/`, or `.github/` and `.aidlc/` for copilot)\n- Runs `/aidlc --doctor` to verify\n\n*Click to start initial setup.*'
     );
-    item.command = { command: 'amadeus-aidlc.setup', title: 'Set Up AIDLC' };
+    item.command = { command: 'amadeus-aidlc.setup', title: 'Set Up AIDLC Workspace' };
     return item;
   }
 
@@ -270,18 +325,38 @@ export class SystemProvider implements vscode.TreeDataProvider<SystemItem> {
     return item;
   }
 
-  private prerequisiteIssues(): string[] {
-    // Health gates on the framework + bun only. Git is purely informational
-    // (its own row) and must not affect Health pass/fail.
+  /**
+   * Prerequisite issues of each scope. Git is purely informational (its own
+   * row) and must not affect Health pass/fail. The CLI counts only while the
+   * workspace is not set up: a custom fork's workspace runs without one.
+   */
+  private prerequisiteIssues(scope: HealthScope): string[] {
     const issues: string[] = [];
-    if (!this.setupConfigured) { issues.push('AIDLC not installed'); }
-    if (!this.bunInstalled) { issues.push('bun not installed'); }
+    if (scope === 'machine') {
+      if (this.bunInstalled === false) { issues.push('bun not installed'); }
+      if (this.versionInfo?.cliAbsent && this.setupConfigured === false) { issues.push('aidlc CLI not installed'); }
+    } else if (this.setupConfigured === false) {
+      issues.push('AIDLC not set up in this workspace');
+    }
     return issues;
   }
 
-  private buildHealthItem(): SystemItem {
-    const issues = this.prerequisiteIssues();
+  /** This scope's part of the last doctor run, or null when it has no part. */
+  private doctorPart(scope: HealthScope): DoctorResult | null {
     const doctor = lastDoctorResult();
+    if (!doctor) {
+      return null;
+    }
+    const split = splitDoctorResult(doctor);
+    return scope === 'machine' ? split.machine : split.workspace;
+  }
+
+  private buildHealthItem(scope: HealthScope): SystemItem {
+    const label = scope === 'machine' ? 'Machine Health' : 'Workspace Health';
+    const contextPrefix = `system-health-${scope}`;
+    const issues = this.prerequisiteIssues(scope);
+    const doctor = this.doctorPart(scope);
+    const doctorCommand = { command: 'amadeus-aidlc.doctor', title: 'Run Health Check' };
 
     if (doctor) {
       const summary = summarizeDoctorHealth(doctor);
@@ -291,7 +366,7 @@ export class SystemProvider implements vscode.TreeDataProvider<SystemItem> {
         : state === 'warn'
           ? new vscode.ThemeIcon('warning', new vscode.ThemeColor('notificationsWarningIcon.foreground'))
           : new vscode.ThemeIcon('error', new vscode.ThemeColor('testing.iconFailed'));
-      const item = new SystemItem('Health', summary.description, icon, `system-health-${state}`);
+      const item = new SystemItem(label, summary.description, icon, `${contextPrefix}-${state}`);
       if (issues.length > 0 || doctor.checks.some((c) => !c.passed)) {
         item.collapsibleState = vscode.TreeItemCollapsibleState.Expanded;
       }
@@ -301,46 +376,49 @@ export class SystemProvider implements vscode.TreeDataProvider<SystemItem> {
       }
       lines.push('', '*Click to run the health check again.*');
       item.tooltip = new vscode.MarkdownString(lines.join('\n'));
-      item.command = { command: 'amadeus-aidlc.doctor', title: 'Run Health Check' };
+      item.command = doctorCommand;
       return item;
     }
 
     if (issues.length === 0) {
       const item = new SystemItem(
-        'Health',
+        label,
         'Prerequisites met — click to check',
         new vscode.ThemeIcon('heart', new vscode.ThemeColor('testing.iconPassed')),
-        'system-health-ok'
+        `${contextPrefix}-ok`
       );
       item.tooltip = new vscode.MarkdownString(
-        '**Prerequisites met.**\n\n*Click to run the full `/aidlc --doctor` health check.*'
+        scope === 'machine' && lastDoctorResult()
+          ? '**Prerequisites met.**\n\nThe last doctor run named no machine checks, so they show under Workspace Health.\n\n*Click to run the full `/aidlc --doctor` health check.*'
+          : '**Prerequisites met.**\n\n*Click to run the full `/aidlc --doctor` health check.*'
       );
-      item.command = { command: 'amadeus-aidlc.doctor', title: 'Run Health Check' };
+      item.command = doctorCommand;
       return item;
     }
 
     const item = new SystemItem(
-      'Health',
+      label,
       `${issues.length} issue(s) — click to check`,
       new vscode.ThemeIcon('error', new vscode.ThemeColor('testing.iconFailed')),
-      'system-health-failing'
+      `${contextPrefix}-failing`
     );
+    item.collapsibleState = vscode.TreeItemCollapsibleState.Expanded;
     item.tooltip = new vscode.MarkdownString(
       `**Issues found:**\n\n${issues.map((i) => `- ${i}`).join('\n')}\n\n*Click to run the full health check.*`
     );
-    item.command = { command: 'amadeus-aidlc.doctor', title: 'Run Health Check' };
+    item.command = doctorCommand;
     return item;
   }
 
   /** Prerequisite issues and the doctor checks that need attention (failures first). */
-  private buildHealthChildren(): SystemItem[] {
-    const children = this.prerequisiteIssues().map((issue) => new SystemItem(
+  private buildHealthChildren(scope: HealthScope): SystemItem[] {
+    const children = this.prerequisiteIssues(scope).map((issue) => new SystemItem(
       issue,
       '',
       new vscode.ThemeIcon('error', new vscode.ThemeColor('testing.iconFailed')),
       'system-health-issue'
     ));
-    const doctor = lastDoctorResult();
+    const doctor = this.doctorPart(scope);
     if (!doctor) {
       return children;
     }
@@ -386,7 +464,7 @@ export class SystemProvider implements vscode.TreeDataProvider<SystemItem> {
 
   // Row A — Installed CLI (global aidlc binary): variant + channel + version.
   // This is MACHINE-scoped and independent of whether THIS workspace is
-  // configured (the Setup row above answers that). A globally-installed CLI
+  // configured (the Workspace section's Setup row answers that). A globally-installed CLI
   // must show here even in an empty/unconfigured project, so this row is driven
   // purely by `versionInfo` (from UpdateChecker / on-disk install metadata),
   // never gated on `setupConfigured`.
@@ -409,18 +487,18 @@ export class SystemProvider implements vscode.TreeDataProvider<SystemItem> {
     const variant = this.variantLabel(this.versionInfo.variantDisplayId);
 
     // No CLI installed → nothing to update, no latest shown (by design). Click
-    // routes to Setup to install the CLI first.
+    // installs the CLI.
     if (cliAbsent) {
       const item = new SystemItem(
         'Installed CLI',
-        'Not installed — install the CLI first',
+        'Not installed — click to install',
         new vscode.ThemeIcon('warning', new vscode.ThemeColor('notificationsWarningIcon.foreground')),
         'system-version-absent'
       );
       item.tooltip = new vscode.MarkdownString(
-        '**No `aidlc` CLI installed.**\n\nThere is no machine-wide `aidlc` CLI, so there is nothing to update and no latest version to show.\n\n*Click to run Setup and install the CLI.*'
+        '**No `aidlc` CLI installed.**\n\nThere is no machine-wide `aidlc` CLI, so there is nothing to update and no latest version to show.\n\n*Click to install the CLI.*'
       );
-      item.command = { command: 'amadeus-aidlc.setup', title: 'Set Up AIDLC' };
+      item.command = { command: 'amadeus-aidlc.installCli', title: 'Install AI-DLC CLI' };
       return item;
     }
 
@@ -432,7 +510,7 @@ export class SystemProvider implements vscode.TreeDataProvider<SystemItem> {
         'system-update'
       );
       item.tooltip = new vscode.MarkdownString(
-        `**CLI update available** (${variantDisplayId})\n\n- Current: \`${currentVersion ?? 'unknown'}\`\n- Latest: \`${latestVersion}\`\n\n*Click to upgrade the \`aidlc\` CLI (\`aidlc update\`). Then refresh the workspace via the AIDLC Framework row below.*`
+        `**CLI update available** (${variantDisplayId})\n\n- Current: \`${currentVersion ?? 'unknown'}\`\n- Latest: \`${latestVersion}\`\n\n*Click to upgrade the \`aidlc\` CLI (\`aidlc update\`). Then refresh the workspace via the Workspace section's AIDLC Framework row.*`
       );
       item.command = { command: 'amadeus-aidlc.updateCli', title: 'Update AIDLC CLI' };
       return item;
@@ -479,7 +557,7 @@ export class SystemProvider implements vscode.TreeDataProvider<SystemItem> {
         'system-repo-version'
       );
       item.tooltip = new vscode.MarkdownString(
-        `**AIDLC Framework: \`${this.repoVersion}\`**\n\nThe AIDLC framework-rules version configured in this repo (\`AIDLC_VERSION\` in \`${this.versionFilePath()}\`).\n\nThis is the version of the rules in this project — distinct from the installed CLI above. The two can legitimately differ.\n\n*Click to refresh this workspace against the installed CLI (\`aidlc config\`).*`
+        `**AIDLC Framework: \`${this.repoVersion}\`**\n\nThe AIDLC framework-rules version configured in this repo (\`AIDLC_VERSION\` in \`${this.versionFilePath()}\`).\n\nThis is the version of the rules in this project — distinct from the installed CLI in the Machine section. The two can legitimately differ.\n\n*Click to refresh this workspace against the installed CLI (\`aidlc config\`).*`
       );
       item.command = { command: 'amadeus-aidlc.updateWorkspace', title: 'Refresh Workspace' };
       return item;
@@ -492,7 +570,7 @@ export class SystemProvider implements vscode.TreeDataProvider<SystemItem> {
       'system-repo-version-na'
     );
     item.tooltip = new vscode.MarkdownString(
-      '**No repo framework-rules version.**\n\nThis repo has no readable `' + this.versionFilePath() + '` (`AIDLC_VERSION` constant). This is distinct from the installed CLI above.\n\n*Click to configure this workspace with the installed CLI (`aidlc config`).*'
+      '**No repo framework-rules version.**\n\nThis repo has no readable `' + this.versionFilePath() + '` (`AIDLC_VERSION` constant). This is distinct from the installed CLI in the Machine section.\n\n*Click to configure this workspace with the installed CLI (`aidlc config`).*'
     );
     item.command = { command: 'amadeus-aidlc.updateWorkspace', title: 'Refresh Workspace' };
     return item;

@@ -29,13 +29,20 @@ export interface DoctorCheck {
   message: string;
   severity: 'ok' | 'warn' | 'fail';
   fix?: string;
+  /** Doctor section of the check, when the JSON names one. */
+  section?: DoctorSection;
 }
+
+export type DoctorSection = 'machine' | 'project' | 'framework';
+
+const DOCTOR_SECTIONS: readonly string[] = ['machine', 'project', 'framework'];
 
 interface JsonDoctorCheck {
   pass: boolean;
   severity?: string;
   label: string;
   fix?: string;
+  section?: string;
 }
 
 interface JsonDoctorEnvelope {
@@ -112,6 +119,7 @@ function parseEnvelope(envelope: JsonDoctorEnvelope): DoctorCheck[] {
       // A passing check may still carry its remediation hint; only surface
       // fixes for checks that need attention.
       fix: c.pass ? undefined : c.fix,
+      section: c.section && DOCTOR_SECTIONS.includes(c.section) ? c.section as DoctorSection : undefined,
     };
   });
 }

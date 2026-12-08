@@ -39,9 +39,15 @@
     "commands": [
       {
         "command": "amadeus-aidlc.setup",
-        "title": "Set Up AIDLC in Workspace",
+        "title": "Set Up AIDLC Workspace",
         "category": "AIDLC Studio",
         "icon": "$(gear)"
+      },
+      {
+        "command": "amadeus-aidlc.installCli",
+        "title": "Install AI-DLC CLI",
+        "category": "AIDLC Studio",
+        "icon": "$(cloud-download)"
       },
       {
         "command": "amadeus-aidlc.doctor",
@@ -306,6 +312,16 @@
         }
       ],
       "view/item/context": [
+        {
+          "command": "amadeus-aidlc.installCli",
+          "when": "view == amadeus-aidlc.system && viewItem == system-section-machine-cli-missing",
+          "group": "inline"
+        },
+        {
+          "command": "amadeus-aidlc.setup",
+          "when": "view == amadeus-aidlc.system && viewItem == system-section-workspace",
+          "group": "inline"
+        },
         {
           "command": "amadeus-aidlc.approveStage",
           "when": "view == amadeus-aidlc.stages && viewItem == stage-awaiting-approval",

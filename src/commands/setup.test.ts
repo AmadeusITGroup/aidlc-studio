@@ -19,6 +19,11 @@ let warningButtons: string[] = [];
 // The harness multi-select: the items it offered (`*` = ticked) and what the user picks (undefined = cancel).
 const harnessPicks: string[][] = [];
 let harnessesPicked: string[] | undefined;
+// Installer terminal close listeners, information messages and their answer, and executed commands.
+const closeListeners = new Set<(t: unknown) => void>();
+const infos: string[] = [];
+let infoChoice: string | undefined;
+const executedCommands: string[] = [];
 
 vi.mock('vscode', () => {
   return {
@@ -43,12 +48,28 @@ vi.mock('vscode', () => {
         warningButtons = buttons;
         return warningChoice !== undefined && buttons.includes(warningChoice) ? warningChoice : undefined;
       },
-      showInformationMessage: async () => undefined,
+      showInformationMessage: async (msg: string, ...buttons: string[]) => {
+        infos.push(msg);
+        return infoChoice !== undefined && buttons.includes(infoChoice) ? infoChoice : undefined;
+      },
       showErrorMessage: async () => undefined,
+      onDidCloseTerminal: (listener: (t: unknown) => void) => {
+        closeListeners.add(listener);
+        return { dispose: () => closeListeners.delete(listener) };
+      },
       withProgress: async (
         _opts: unknown,
-        task: (progress: { report: () => void }, token: { isCancellationRequested: boolean }) => Promise<unknown>
-      ) => task({ report: () => undefined }, { isCancellationRequested: false }),
+        task: (
+          progress: { report: () => void },
+          token: { isCancellationRequested: boolean; onCancellationRequested: () => { dispose(): void } }
+        ) => Promise<unknown>
+      ) => task(
+        { report: () => undefined },
+        { isCancellationRequested: false, onCancellationRequested: () => ({ dispose: () => undefined }) }
+      ),
+    },
+    commands: {
+      executeCommand: async (id: string) => { executedCommands.push(id); },
     },
     env: { appName: 'Visual Studio Code', clipboard: { writeText: async () => undefined } },
   };
@@ -119,6 +140,8 @@ function makeRuleLoader(opts: {
   configureRefuses?: string;
   nativeThrows?: boolean;
   amadeusThrows?: boolean;
+  /** Whether the CLI is installed once the installer terminal closes (default: no). */
+  installerInstallsCli?: boolean;
   /** What a dry run of adding each harness beside the installs answers (default: unknown). */
   probe?: Record<string, 'allowed' | 'refused' | 'unknown'>;
   /** The harnesses the CLI sets up beside the first one on a new project (default: none). */
@@ -152,7 +175,21 @@ function makeRuleLoader(opts: {
     launchAmadeusInstaller: () => {
       calls.push('launchAmadeusInstaller');
       if (opts.amadeusThrows) { throw new Error('terminal failed'); }
-      return {};
+      const terminal = { exitStatus: undefined };
+      // The user finishes the installer and closes its terminal.
+      setTimeout(() => {
+        if (opts.installerInstallsCli) {
+          cliPresent = true;
+          detectedVariantId = 'amadeus';
+        }
+        for (const listener of [...closeListeners]) { listener(terminal); }
+      }, 0);
+      return terminal;
+    },
+    runNativeInstaller: async () => {
+      calls.push('runNativeInstaller');
+      cliPresent = true;
+      detectedVariantId = 'aws';
     },
     fixHookShellPath: async () => { calls.push('fixHookShellPath'); return false; },
     installViaRepoInstaller: async () => { calls.push('installViaRepoInstaller'); },
@@ -177,6 +214,10 @@ beforeEach(() => {
   warningButtons = [];
   harnessPicks.length = 0;
   harnessesPicked = undefined;
+  closeListeners.clear();
+  infos.length = 0;
+  infoChoice = undefined;
+  executedCommands.length = 0;
 });
 
 afterEach(() => {
@@ -252,7 +293,7 @@ describe('SetupCommand — CLI-first branching', () => {
     await cmd.execute();
 
     expect(calls).toContain('launchAmadeusInstaller');
-    // The installer provides Git/Bun; Studio configures only after a re-run.
+    // The installer provides Git/Bun; the terminal closed without a CLI, so nothing is configured.
     expect(calls).not.toContain('configureWorkspaceForVariant');
     expect(calls).not.toContain('installViaNativeInstaller');
     expect(calls).not.toContain('installViaRepoInstaller');
@@ -260,6 +301,33 @@ describe('SetupCommand — CLI-first branching', () => {
     expect(calls).not.toContain('installFramework');
     expect(calls).not.toContain('updateGitignore');
     expect(bunChecks.count).toBe(0);
+  });
+
+  it('CLI ABSENT + Amadeus: once the installer terminal closes with the CLI installed, configures the workspace in the same run', async () => {
+    cliPresent = false;
+    quickPickId = 'amadeus';
+    const loader = makeRuleLoader({ installerInstallsCli: true });
+    const cmd = new SetupCommand(loader, makeOutputChannel(), async () => undefined);
+
+    await cmd.execute();
+
+    expect(calls.filter((c) => c === 'launchAmadeusInstaller')).toHaveLength(1);
+    expect(calls.indexOf('configureWorkspaceForVariant')).toBeGreaterThan(calls.indexOf('launchAmadeusInstaller'));
+    expect(warnings.some((w) => w.includes('No aidlc CLI found yet'))).toBe(false);
+    expect(closeListeners.size).toBe(0);
+  });
+
+  it('CLI ABSENT + Amadeus: the installer terminal closes without a CLI → offers Set Up Workspace again', async () => {
+    cliPresent = false;
+    quickPickId = 'amadeus';
+    const loader = makeRuleLoader();
+    const cmd = new SetupCommand(loader, makeOutputChannel(), async () => undefined);
+
+    await cmd.execute();
+
+    expect(calls).not.toContain('configureWorkspaceForVariant');
+    expect(warnings.some((w) => w.includes('No aidlc CLI found yet'))).toBe(true);
+    expect(warningButtons).toEqual(['Set Up Workspace']);
   });
 
   it('CLI ABSENT + Amadeus: no network access → friendly error, installer NOT launched', async () => {
@@ -575,5 +643,57 @@ describe("SetupCommand — this editor's engine dir holds another harness", () =
     expect(calls).not.toContain('probe copilot');
     expect(warnings[0]).toContain("can't install this editor's harness alongside it");
     expect(calls).not.toContain('configureWorkspaceForVariant');
+  });
+});
+
+describe('SetupCommand — installCli (Machine section)', () => {
+  it('CLI already installed: launches no installer, offers an update check', async () => {
+    cliPresent = true;
+    detectedVariantId = 'amadeus';
+    const cmd = new SetupCommand(makeRuleLoader(), makeOutputChannel(), async () => undefined);
+
+    await cmd.installCli();
+
+    expect(calls).not.toContain('launchAmadeusInstaller');
+    expect(calls).not.toContain('runNativeInstaller');
+    expect(infos.some((m) => m.includes('already installed'))).toBe(true);
+  });
+
+  it('Amadeus: installs the CLI only, then offers to set the workspace up', async () => {
+    cliPresent = false;
+    quickPickId = 'amadeus';
+    infoChoice = 'Set Up Workspace';
+    const cmd = new SetupCommand(makeRuleLoader({ installerInstallsCli: true }), makeOutputChannel(), async () => undefined);
+
+    await cmd.installCli();
+
+    expect(calls).toContain('launchAmadeusInstaller');
+    expect(calls).not.toContain('configureWorkspaceForVariant');
+    expect(infos.some((m) => m.includes('Set this workspace up now?'))).toBe(true);
+    expect(executedCommands).toEqual(['amadeus-aidlc.setup']);
+  });
+
+  it('AWS: runs the native installer without configuring the workspace', async () => {
+    cliPresent = false;
+    quickPickId = 'aws';
+    const cmd = new SetupCommand(makeRuleLoader(), makeOutputChannel(), async () => undefined);
+
+    await cmd.installCli();
+
+    expect(calls).toContain('runNativeInstaller');
+    expect(calls).not.toContain('installViaNativeInstaller');
+    expect(calls).not.toContain('configureWorkspaceForVariant');
+    expect(infos.some((m) => m.includes('Set this workspace up now?'))).toBe(true);
+  });
+
+  it('Amadeus without access: no installer launched', async () => {
+    cliPresent = false;
+    quickPickId = 'amadeus';
+    accessResult = { accessible: false, reason: 'no access' };
+    const cmd = new SetupCommand(makeRuleLoader(), makeOutputChannel(), async () => undefined);
+
+    await cmd.installCli();
+
+    expect(calls).not.toContain('launchAmadeusInstaller');
   });
 });

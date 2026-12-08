@@ -122,7 +122,7 @@ export function amadeusInstallNextSteps(platform: NodeJS.Platform): string {
         'and to new terminals, no restart needed.';
   return (
     `The Amadeus AI-DLC installer is running in the "AIDLC Installer" terminal. ${after} ` +
-    'Then run Setup again to configure this project. If you skipped the credentials prompt, ' +
+    'If you skipped the credentials prompt, ' +
     'run `eve credentials amaiisdom <your-username>` before the first workflow.'
   );
 }

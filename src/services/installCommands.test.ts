@@ -153,7 +153,7 @@ describe('amadeus install messaging', () => {
     expect(amadeusManualInstallHint('darwin', urls)).toContain('bash <(curl -fsSL https://x/install-aidlc.sh)');
   });
 
-  it('next steps differ per OS and mention eve credentials + re-running Setup', () => {
+  it('next steps differ per OS and mention eve credentials, with no Setup re-run', () => {
     const win = amadeusInstallNextSteps('win32');
     expect(win).toContain('no restart needed');
     expect(win).not.toContain('quit and reopen');
@@ -162,7 +162,7 @@ describe('amadeus install messaging', () => {
     expect(mac).toContain('no restart needed');
     expect(amadeusInstallNextSteps('linux')).toContain('no restart needed');
     for (const s of [win, mac]) {
-      expect(s).toContain('Setup again');
+      expect(s).not.toContain('Setup again');
       expect(s).toContain('eve credentials amaiisdom <your-username>');
     }
   });

@@ -215,6 +215,7 @@ function activateInternal(context: vscode.ExtensionContext): void {
     // Core setup & diagnostics
     // Setup reloads the views itself when it ends (reloadStatusAndViews).
     vscode.commands.registerCommand('amadeus-aidlc.setup', withFreshPath(() => setupCmd.execute())),
+    vscode.commands.registerCommand('amadeus-aidlc.installCli', withFreshPath(() => setupCmd.installCli())),
     vscode.commands.registerCommand('amadeus-aidlc.doctor', withFreshPath(() => doctorCmd.execute())),
     vscode.commands.registerCommand('amadeus-aidlc.doctorExport', withFreshPath(() => doctorCmd.executeExport())),
 

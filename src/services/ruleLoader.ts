@@ -236,6 +236,14 @@ export class RuleLoader {
    * runtime needs neither git nor bun.
    */
   async installViaNativeInstaller(workspaceUri: vscode.Uri, options: ConfigureOptions = {}): Promise<void> {
+    await this.runNativeInstaller(workspaceUri.fsPath);
+    await this.configureProject(workspaceUri, this.activeVariant, options);
+    // PATH for hook shells is handled after doctor (see fixHookShellPath):
+    // `aidlc config runtime` first, the rc-file writer only as a fallback.
+  }
+
+  /** Run the variant's official native installer, which installs the `aidlc` CLI on this machine. */
+  async runNativeInstaller(cwd: string): Promise<void> {
     const variant = this.activeVariant;
     if (!variant.installScriptUrl) {
       throw new Error(`Variant ${variant.label} has no install script configured.`);
@@ -250,18 +258,14 @@ export class RuleLoader {
     if (this.outputChannel) {
       await Shell.runStreaming(installCmd, this.outputChannel, {
         timeout: 180000,
-        cwd: workspaceUri.fsPath,
+        cwd,
       });
     } else {
-      await Shell.run(installCmd, { timeout: 180000, cwd: workspaceUri.fsPath });
+      await Shell.run(installCmd, { timeout: 180000, cwd });
     }
     // The installer just added its folders to PATH: pick them up before
     // `aidlc config` and doctor run, and for new terminals.
     await refreshToolPath(this.context, (line) => this.outputChannel?.appendLine(line));
-
-    await this.configureProject(workspaceUri, variant, options);
-    // PATH for hook shells is handled after doctor (see fixHookShellPath):
-    // `aidlc config runtime` first, the rc-file writer only as a fallback.
   }
 
   /**
@@ -269,8 +273,8 @@ export class RuleLoader {
    * 1) in an interactive terminal: PowerShell on Windows (not elevated), bash
    * on macOS/Linux. It installs Git, Bun, the `aidlc` CLI, Python and EVE and
    * may prompt for credentials, so this does NOT wait for completion and does
-   * not use child_process. The project is configured afterwards by re-running
-   * Setup once the CLI exists.
+   * not use child_process. Setup configures the project once the terminal
+   * closes and the CLI exists.
    *
    * Returns the terminal so callers/tests can inspect it.
    */

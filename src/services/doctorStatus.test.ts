@@ -4,6 +4,7 @@ import {
   lastDoctorResult,
   onDoctorResult,
   publishDoctorResult,
+  splitDoctorResult,
   summarizeDoctorHealth,
 } from './doctorStatus';
 
@@ -52,5 +53,36 @@ describe('doctor result store', () => {
     publishDoctorResult(result([], 0));
     expect(seen).toEqual([1]);
     expect(lastDoctorResult()?.checks).toHaveLength(0);
+  });
+});
+
+describe('splitDoctorResult', () => {
+  it('keeps every check in the workspace when doctor names no section', () => {
+    const r = result([{ pass: false, label: 'f' }, { pass: true, label: 'a' }], 1);
+    const split = splitDoctorResult(r);
+    expect(split.machine).toBeNull();
+    expect(split.workspace).toBe(r);
+  });
+
+  it('puts machine checks apart, and a machine failure does not fail the workspace', () => {
+    const split = splitDoctorResult(result([
+      { pass: false, label: 'Runtime hook PATH', section: 'machine' },
+      { pass: true, label: 'Installed runtime', section: 'machine' },
+      { pass: true, label: 'Hooks enabled', section: 'project' },
+      { pass: false, severity: 'warn', label: 'Stage graph', section: 'framework' },
+    ], 1));
+    expect(split.machine?.checks.map((c) => c.message)).toEqual(['Runtime hook PATH', 'Installed runtime']);
+    expect(summarizeDoctorHealth(split.machine!)).toEqual({ state: 'fail', description: '1 failed' });
+    expect(split.workspace.checks.map((c) => c.message)).toEqual(['Hooks enabled', 'Stage graph']);
+    expect(summarizeDoctorHealth(split.workspace)).toEqual({ state: 'warn', description: 'Passing, 1 warning' });
+  });
+
+  it('a failed run with no failing machine check fails the workspace', () => {
+    const split = splitDoctorResult(result([
+      { pass: true, label: 'Installed runtime', section: 'machine' },
+      { pass: true, label: 'Hooks enabled', section: 'project' },
+    ], 1));
+    expect(split.machine?.passed).toBe(true);
+    expect(split.workspace.passed).toBe(false);
   });
 });

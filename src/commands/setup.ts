@@ -1,3 +1,4 @@
+import * as os from 'os';
 import * as vscode from 'vscode';
 import { AidlcConfigStoppedError, ConfigureOptions, RuleLoader, RepoAccessError } from '../services/ruleLoader';
 import { BunInstaller } from '../services/bunInstaller';
@@ -15,6 +16,7 @@ import {
   amadeusInstallNextSteps,
   amadeusManualInstallHint,
   HarnessAdditionVerdict,
+  INSTALLER_TERMINAL_NAME,
 } from '../services/installCommands';
 import { detectCliPresence } from '../services/cliPresence';
 import {
@@ -133,6 +135,10 @@ export class SetupCommand {
         ? await this.executeWithPresentCli(workspaceFolder.uri, presence.variantId)
         : await this.executeWithBootstrap(workspaceFolder.uri);
 
+      if (configuredNow === 'cli-installed') {
+        // The installer put the CLI on this machine: set the workspace up with it.
+        return this.execute();
+      }
       if (!configuredNow) {
         await this.onStatusChange();
         return;
@@ -168,11 +174,7 @@ export class SetupCommand {
       // Amadeus internal fork). Show a clear "you don't have access" message
       // instead of raw git output, and log the technical detail for debugging.
       if (error instanceof RepoAccessError) {
-        this.outputChannel.appendLine(`\nSetup failed: ${message}`);
-        vscode.window.showErrorMessage(
-          `You don't have access to "${error.variantLabel}". This version is restricted — ` +
-          `make sure you're on the required network and signed in, or choose the open-source version instead.`
-        );
+        this.reportAccessError(error, 'Setup');
         await this.onStatusChange();
         return;
       }
@@ -191,6 +193,210 @@ export class SetupCommand {
       // Still refresh so any partial state is reflected
       await this.onStatusChange();
     }
+  }
+
+  /**
+   * Install the `aidlc` CLI on this machine (the System view's Machine
+   * section), without setting a workspace up. Offers Set Up Workspace after.
+   */
+  async installCli(): Promise<void> {
+    if ((await detectCliPresence()).present) {
+      const action = await vscode.window.showInformationMessage(
+        'The aidlc CLI is already installed on this machine.',
+        'Check for Updates'
+      );
+      if (action) {
+        await vscode.commands.executeCommand('amadeus-aidlc.checkForUpdates');
+      }
+      return;
+    }
+
+    this.outputChannel.show(true);
+    this.outputChannel.appendLine('');
+    this.outputChannel.appendLine('=== Install AI-DLC CLI ===');
+
+    const variant = await this.pickVariant();
+    if (!variant) {
+      return;
+    }
+
+    try {
+      let installed: boolean;
+      if (variant.installMethod === 'amadeus-cli') {
+        await this.checkAccess(variant);
+        const terminal = this.launchInstaller(variant);
+        if (!terminal) {
+          return;
+        }
+        installed = await this.waitForInstalledCli(terminal);
+      } else if (variant.installMethod === 'native-installer') {
+        await vscode.window.withProgress(
+          { location: vscode.ProgressLocation.Notification, title: `Installing the ${variant.label} CLI`, cancellable: false },
+          async (progress) => {
+            progress.report({ message: 'Checking bun...' });
+            if (!(await this.ensureBun())) {
+              throw new Error('bun is required for AIDLC. Install manually: https://bun.sh/docs/installation');
+            }
+            progress.report({ message: 'Running the official installer...' });
+            const cwd = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? os.homedir();
+            await this.ruleLoader.runNativeInstaller(cwd);
+          }
+        );
+        await this.onStatusChange();
+        installed = (await detectCliPresence()).present;
+        if (!installed) {
+          throw new Error('the installer finished, but no aidlc CLI was found');
+        }
+      } else {
+        vscode.window.showInformationMessage(
+          `${variant.label} has no aidlc CLI: Set Up Workspace installs it into the workspace.`
+        );
+        return;
+      }
+      if (installed) {
+        await this.offerWorkspaceSetup();
+      }
+    } catch (error) {
+      if (error instanceof RepoAccessError) {
+        this.reportAccessError(error, 'CLI install');
+        return;
+      }
+      const message = error instanceof Error ? error.message : String(error);
+      this.outputChannel.appendLine(`\nCLI install failed: ${message}`);
+      vscode.window.showErrorMessage(`AI-DLC CLI install failed: ${message}`);
+    }
+  }
+
+  /** After a CLI install: offer to set this workspace up when it is not yet. */
+  private async offerWorkspaceSetup(): Promise<void> {
+    this.outputChannel.appendLine('AI-DLC CLI installed.');
+    const workspaceOpen = !!vscode.workspace.workspaceFolders?.[0];
+    if (!workspaceOpen || (await this.ruleLoader.workspaceInstall()).configured) {
+      vscode.window.showInformationMessage('AI-DLC CLI installed.');
+      return;
+    }
+    const action = await vscode.window.showInformationMessage(
+      'AI-DLC CLI installed. Set this workspace up now?',
+      'Set Up Workspace'
+    );
+    if (action) {
+      await vscode.commands.executeCommand('amadeus-aidlc.setup');
+    }
+  }
+
+  private reportAccessError(error: RepoAccessError, operation: string): void {
+    this.outputChannel.appendLine(`\n${operation} failed: ${error.message}`);
+    vscode.window.showErrorMessage(
+      `You don't have access to "${error.variantLabel}". This version is restricted — ` +
+      `make sure you're on the required network and signed in, or choose the open-source version instead.`
+    );
+  }
+
+  private async pickVariant(): Promise<AidlcVariant | undefined> {
+    const picked = await vscode.window.showQuickPick(
+      AIDLC_VARIANTS.map((v) => ({
+        label: v.label,
+        detail: v.repoUrl,
+        id: v.id,
+      })),
+      {
+        title: 'No aidlc CLI found — which AI-DLC version do you want to install?',
+        placeHolder: 'Select a variant (AWS open source is recommended for most users)',
+      }
+    );
+    if (!picked) {
+      return undefined;
+    }
+    const variant = getVariant(picked.id);
+    this.ruleLoader.setVariant(variant);
+    this.outputChannel.appendLine(`Selected variant: ${variant.label} (${variant.repoUrl})`);
+    return variant;
+  }
+
+  /** Access pre-check for a gated variant; throws RepoAccessError without access. */
+  private async checkAccess(variant: AidlcVariant): Promise<void> {
+    if (!isAccessGated(variant)) {
+      return;
+    }
+    const access = await new VariantAccessChecker(this.outputChannel).check(variant);
+    if (!access.accessible) {
+      throw new RepoAccessError(
+        access.reason ?? `No access to ${variant.label}.`,
+        variant.label,
+        variant.repoUrl
+      );
+    }
+  }
+
+  /** Launch the official Amadeus installer terminal; undefined (failure reported) when it can't open. */
+  private launchInstaller(variant: AidlcVariant): vscode.Terminal | undefined {
+    try {
+      return this.ruleLoader.launchAmadeusInstaller();
+    } catch (e) {
+      this.reportAmadeusFailure(
+        variant,
+        'Launching the official Amadeus installer terminal',
+        e instanceof Error ? e.message : String(e)
+      );
+      return undefined;
+    }
+  }
+
+  /**
+   * Wait for the installer terminal to close, pick its PATH changes up, and
+   * say whether the `aidlc` CLI is now installed. False when the user stops
+   * waiting or no CLI is found; Set Up Workspace can then be run again.
+   */
+  private async waitForInstalledCli(terminal: vscode.Terminal): Promise<boolean> {
+    this.outputChannel.appendLine('');
+    this.outputChannel.appendLine(
+      `Waiting for the "${INSTALLER_TERMINAL_NAME}" terminal to close. ${amadeusInstallNextSteps(process.platform)}`
+    );
+    const closed = await vscode.window.withProgress(
+      {
+        location: vscode.ProgressLocation.Notification,
+        title: 'Installing the AI-DLC CLI',
+        cancellable: true,
+      },
+      (progress, token) => {
+        progress.report({ message: `Close the "${INSTALLER_TERMINAL_NAME}" terminal when the installer finishes.` });
+        return new Promise<boolean>((resolve) => {
+          if (terminal.exitStatus !== undefined) {
+            resolve(true);
+            return;
+          }
+          const subscriptions: vscode.Disposable[] = [];
+          const done = (value: boolean) => {
+            subscriptions.forEach((s) => s.dispose());
+            resolve(value);
+          };
+          subscriptions.push(
+            vscode.window.onDidCloseTerminal((closedTerminal) => {
+              if (closedTerminal === terminal) { done(true); }
+            }),
+            token.onCancellationRequested(() => done(false))
+          );
+        });
+      }
+    );
+
+    if (closed) {
+      // Picks the installer's PATH changes up before looking for the CLI.
+      await this.onStatusChange();
+      if ((await detectCliPresence()).present) {
+        return true;
+      }
+      this.outputChannel.appendLine('The installer terminal closed, but no aidlc CLI was found.');
+    }
+    vscode.window.showWarningMessage(
+      'No aidlc CLI found yet. When the installer has finished, run Set Up Workspace.',
+      'Set Up Workspace'
+    ).then((action) => {
+      if (action === 'Set Up Workspace') {
+        vscode.commands.executeCommand('amadeus-aidlc.setup');
+      }
+    });
+    return false;
   }
 
   /**
@@ -370,36 +576,22 @@ export class SetupCommand {
    *  - AWS: bootstrap via the public one-liner, then `aidlc config` + doctor;
    *    on bootstrap failure, FALL BACK to the repo-clone/dist-copy path.
    *  - Amadeus: access pre-check, then launch the OFFICIAL machine installer
-   *    in an interactive terminal (README section 1) and stop. The installer
-   *    provides Git and Bun, so Studio installs nothing first. The user re-runs
-   *    Setup afterwards to configure the project. Returns false in that case.
+   *    in an interactive terminal (README section 1). The installer provides
+   *    Git and Bun, so Studio installs nothing first. When its terminal closes
+   *    and the CLI is found, returns 'cli-installed' so Setup configures the
+   *    project with it; false when the CLI is still missing.
    *
    * Preserves the session ordering: access pre-check BEFORE prerequisites, and
    * a graceful skip when the probe tool is absent (VariantAccessChecker returns
    * accessible with the GIT_UNAVAILABLE_SKIP sentinel).
    */
-  private async executeWithBootstrap(workspaceUri: vscode.Uri): Promise<boolean> {
-    const picked = await vscode.window.showQuickPick(
-      AIDLC_VARIANTS.map((v) => ({
-        label: v.label,
-        detail: v.repoUrl,
-        id: v.id,
-      })),
-      {
-        title: 'No aidlc CLI found — which AI-DLC version do you want to install?',
-        placeHolder: 'Select a variant (AWS open source is recommended for most users)',
-      }
-    );
-
-    if (!picked) {
+  private async executeWithBootstrap(workspaceUri: vscode.Uri): Promise<boolean | 'cli-installed'> {
+    const variant = await this.pickVariant();
+    if (!variant) {
       return true; // User cancelled (unchanged behavior: falls through to the caller)
     }
 
-    const variant = getVariant(picked.id);
-    this.ruleLoader.setVariant(variant);
-    this.outputChannel.appendLine(`Selected variant: ${variant.label} (${variant.repoUrl})`);
-
-    const state = { installerLaunched: false, amadeusFailed: false };
+    const state: { installer?: vscode.Terminal; amadeusFailed: boolean } = { amadeusFailed: false };
     await vscode.window.withProgress(
       {
         location: vscode.ProgressLocation.Notification,
@@ -412,32 +604,16 @@ export class SetupCommand {
         // silently skips and we fall through to the real install-time check.
         if (isAccessGated(variant)) {
           progress.report({ message: 'Step 1/3: Checking access...', increment: 10 });
-          const access = await new VariantAccessChecker(this.outputChannel).check(variant);
-          if (!access.accessible) {
-            throw new RepoAccessError(
-              access.reason ?? `No access to ${variant.label}.`,
-              variant.label,
-              variant.repoUrl
-            );
-          }
+          await this.checkAccess(variant);
           if (token.isCancellationRequested) { return; }
         }
 
         // Amadeus: the official installer provides Git and Bun, so do NOT
-        // install bun first. Launch it interactively and stop; do not wait.
+        // install bun first. Launch it interactively; Setup waits for it below.
         if (variant.installMethod === 'amadeus-cli') {
           progress.report({ message: 'Step 2/3: Launching the official installer...', increment: 60 });
-          try {
-            this.ruleLoader.launchAmadeusInstaller();
-            state.installerLaunched = true;
-          } catch (e) {
-            state.amadeusFailed = true;
-            this.reportAmadeusFailure(
-              variant,
-              'Launching the official Amadeus installer terminal',
-              e instanceof Error ? e.message : String(e)
-            );
-          }
+          state.installer = this.launchInstaller(variant);
+          state.amadeusFailed = !state.installer;
           return;
         }
 
@@ -480,20 +656,8 @@ export class SetupCommand {
       }
     );
 
-    if (state.installerLaunched) {
-      this.outputChannel.appendLine('');
-      this.outputChannel.appendLine(
-        'Amadeus installer launched. Finish it in the "AIDLC Installer" terminal, then run Setup again.'
-      );
-      vscode.window.showInformationMessage(
-        amadeusInstallNextSteps(process.platform),
-        'Run Setup Again'
-      ).then((action) => {
-        if (action === 'Run Setup Again') {
-          vscode.commands.executeCommand('amadeus-aidlc.setup');
-        }
-      });
-      return false;
+    if (state.installer) {
+      return (await this.waitForInstalledCli(state.installer)) ? 'cli-installed' : false;
     }
     return !state.amadeusFailed;
   }

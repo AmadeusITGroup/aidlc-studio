@@ -14,9 +14,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   another harness to an installed project. The CLI answers through a dry run.
 - When the installed CLI keeps harnesses apart, Setup says so for a project
   set up for another harness and leaves the project as it is.
+- The System view has a Machine section (Git, bun, the installed `aidlc` CLI,
+  Machine Health) and a Workspace section (Setup, AIDLC Framework, Workspace
+  Health). Doctor checks show under Machine Health when doctor `--json` names
+  their section, and under Workspace Health otherwise.
+- New Install AI-DLC CLI command installs the CLI on the machine without
+  setting the workspace up.
 
 ### Fixed
 
+- When no `aidlc` CLI is installed, Setup waits for the official installer
+  terminal to close and then sets the workspace up in the same run, instead
+  of asking for Setup to be run again.
 - Update Workspace no longer reports locally edited files when the CLI's plan
   counts no conflict (`conflict=0`).
 - The CLI update check reports an available update when `aidlc update --check`

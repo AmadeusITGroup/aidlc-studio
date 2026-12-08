@@ -1,0 +1,145 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('vscode', () => {
+  class TreeItem {
+    description?: string;
+    iconPath?: unknown;
+    contextValue?: string;
+    tooltip?: unknown;
+    command?: { command: string };
+    id?: string;
+    constructor(public label: string, public collapsibleState: number) {}
+  }
+  class MarkdownString {
+    constructor(public value = '') {}
+    appendMarkdown(v: string) { this.value += v; return this; }
+    appendText(v: string) { this.value += v; return this; }
+  }
+  return {
+    TreeItem,
+    MarkdownString,
+    ThemeIcon: class { constructor(public id: string) {} },
+    ThemeColor: class { constructor(public id: string) {} },
+    TreeItemCollapsibleState: { None: 0, Collapsed: 1, Expanded: 2 },
+    EventEmitter: class { event = () => undefined; fire() { /* no-op */ } },
+    commands: { executeCommand: async () => undefined },
+    workspace: { workspaceFolders: [{ uri: { fsPath: '/ws' } }] },
+  };
+});
+
+vi.mock('../services/repoVersionReader', () => ({ readRepoAidlcVersion: async () => null }));
+
+import { SystemItem, SystemProvider } from './systemProvider';
+import { parseDoctorOutput } from '../services/doctorParser';
+import { publishDoctorResult } from '../services/doctorStatus';
+
+let configured: boolean;
+let bun: boolean;
+let git: boolean;
+let cliAbsent: boolean;
+
+function makeProvider(): SystemProvider {
+  const ruleLoader = {
+    workspaceInstall: async () => ({ configured, install: null, installs: [] }),
+  };
+  const versionInfo = () => (cliAbsent
+    ? { currentVersion: null, latestVersion: 'unknown', updateAvailable: false, variantDisplayId: 'aws', cliAbsent: true }
+    : { currentVersion: '1.2.3', latestVersion: '1.2.3', updateAvailable: false, variantDisplayId: 'aws' });
+  const updateChecker = { getVersionInfo: async () => versionInfo(), checkForUpdates: async () => versionInfo() };
+  const bunInstaller = { check: async () => ({ installed: bun, version: bun ? '1.1.0' : undefined }) };
+  const gitInstaller = { check: async () => ({ installed: git, version: git ? '2.40.0' : undefined }) };
+  return new SystemProvider(
+    ruleLoader as never,
+    updateChecker as never,
+    bunInstaller as never,
+    gitInstaller as never
+  );
+}
+
+async function loaded(): Promise<SystemProvider> {
+  const provider = makeProvider();
+  await provider.loadStatus();
+  await new Promise((r) => setTimeout(r, 0)); // background version check
+  return provider;
+}
+
+async function child(provider: SystemProvider, parent: SystemItem | undefined, label: string): Promise<SystemItem> {
+  const found = (await provider.getChildren(parent)).find((i) => i.label === label);
+  if (!found) { throw new Error(`no ${label}`); }
+  return found;
+}
+
+const labels = async (provider: SystemProvider, parent?: SystemItem) =>
+  (await provider.getChildren(parent)).map((i) => i.label);
+
+function doctor(checks: unknown[], exitCode: number) {
+  publishDoctorResult(parseDoctorOutput(
+    JSON.stringify({ schemaVersion: 1, ok: exitCode === 0, message: 'm', data: { checks } }),
+    '',
+    exitCode
+  ));
+}
+
+beforeEach(() => {
+  configured = true;
+  bun = true;
+  git = true;
+  cliAbsent = false;
+});
+
+describe('SystemProvider sections', () => {
+  it('shows a Machine and a Workspace section, both expanded, then Analytics and Documentation', async () => {
+    const provider = await loaded();
+    expect(await labels(provider)).toEqual(['Machine', 'Workspace', 'Analytics', 'Documentation']);
+    const machine = await child(provider, undefined, 'Machine');
+    const workspace = await child(provider, undefined, 'Workspace');
+    expect(machine.collapsibleState).toBe(2);
+    expect(workspace.collapsibleState).toBe(2);
+    expect(await labels(provider, machine)).toEqual(['Git', 'bun', 'Installed CLI', 'Machine Health']);
+    expect(await labels(provider, workspace)).toEqual(['Setup', 'AIDLC Framework', 'Workspace Health']);
+  });
+
+  it('a missing CLI: the Machine section lists it and its row installs the CLI', async () => {
+    cliAbsent = true;
+    configured = false;
+    bun = false;
+    const provider = await loaded();
+    const machine = await child(provider, undefined, 'Machine');
+    expect(machine.description).toBe('Missing: bun, aidlc CLI');
+    expect(machine.contextValue).toBe('system-section-machine-cli-missing');
+    expect((await child(provider, machine, 'Installed CLI')).command?.command).toBe('amadeus-aidlc.installCli');
+    const health = await child(provider, machine, 'Machine Health');
+    expect((await labels(provider, health))).toEqual(['bun not installed', 'aidlc CLI not installed']);
+    const workspace = await child(provider, undefined, 'Workspace');
+    expect(workspace.description).toBe('Not set up');
+    const workspaceHealth = await child(provider, workspace, 'Workspace Health');
+    expect(await labels(provider, workspaceHealth)).toEqual(['AIDLC not set up in this workspace']);
+  });
+
+  it('doctor checks without a section all show under Workspace Health', async () => {
+    doctor([{ pass: false, label: 'Runtime hook PATH' }, { pass: true, label: 'Hooks enabled' }], 1);
+    const provider = await loaded();
+    const machine = await child(provider, undefined, 'Machine');
+    const workspace = await child(provider, undefined, 'Workspace');
+    expect((await child(provider, machine, 'Machine Health')).description).toBe('Prerequisites met — click to check');
+    const health = await child(provider, workspace, 'Workspace Health');
+    expect(health.contextValue).toBe('system-health-workspace-fail');
+    expect(await labels(provider, health)).toEqual(['Runtime hook PATH']);
+  });
+
+  it('doctor machine checks show under Machine Health', async () => {
+    doctor([
+      { pass: false, label: 'Runtime hook PATH', section: 'machine' },
+      { pass: false, severity: 'warn', label: 'Stage graph', section: 'framework' },
+    ], 1);
+    const provider = await loaded();
+    const machine = await child(provider, undefined, 'Machine');
+    const workspace = await child(provider, undefined, 'Workspace');
+    const machineHealth = await child(provider, machine, 'Machine Health');
+    expect(machineHealth.contextValue).toBe('system-health-machine-fail');
+    expect(await labels(provider, machineHealth)).toEqual(['Runtime hook PATH']);
+    const workspaceHealth = await child(provider, workspace, 'Workspace Health');
+    expect(workspaceHealth.contextValue).toBe('system-health-workspace-warn');
+    expect(await labels(provider, workspaceHealth)).toEqual(['Stage graph']);
+  });
+});

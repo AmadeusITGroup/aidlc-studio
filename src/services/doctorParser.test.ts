@@ -46,6 +46,17 @@ describe('parseDoctorOutput (JSON envelope)', () => {
     expect(r.checks.map((c) => c.severity)).toEqual(['warn', 'fail', 'ok']);
   });
 
+  it('keeps the section doctor names for a check, and ignores an unknown one', () => {
+    const r = parseDoctorOutput(envelope([
+      { pass: true, label: 'Installed runtime', section: 'machine' },
+      { pass: true, label: 'Hooks enabled', section: 'project' },
+      { pass: true, label: 'Stage graph', section: 'framework' },
+      { pass: true, label: 'Other', section: 'elsewhere' },
+      { pass: true, label: 'None' },
+    ]), '', 0);
+    expect(r.checks.map((c) => c.section)).toEqual(['machine', 'project', 'framework', undefined, undefined]);
+  });
+
   it('uses the exit code for passed, not the envelope ok flag', () => {
     expect(parseDoctorOutput(envelope([], true), '', 2).passed).toBe(false);
   });

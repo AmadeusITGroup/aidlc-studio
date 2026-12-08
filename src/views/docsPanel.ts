@@ -120,7 +120,7 @@ export class DocsPanel {
   <h2>Getting Started</h2>
 
   <h3>1. Initial Setup</h3>
-  <p>Look at the <strong>System</strong> panel in the sidebar. If Setup shows "Not installed", click it. The extension will:</p>
+  <p>Look at the <strong>System</strong> panel in the sidebar. If Setup in its Workspace section shows "Not set up", click it. The extension will:</p>
   <ol>
     <li>Install <code>bun</code> (JavaScript runtime for AIDLC hooks) if missing</li>
     <li>Install the AI-DLC framework for your chosen variant</li>
@@ -130,7 +130,7 @@ export class DocsPanel {
 
   <div class="tip">
     <div class="tip-label">Tip</div>
-    After setup, all four System items should be green. If any are red, click them to fix.
+    After setup, the Machine and Workspace rows should be green. If any are red, click them to fix.
   </div>
 
   <h3>2. Start a Workflow</h3>
@@ -167,7 +167,7 @@ export class DocsPanel {
   <div class="card-grid">
     <div class="card">
       <div class="card-title">System</div>
-      <div class="card-desc">Setup status, bun, health check, version with auto-update, analytics dashboard, and this documentation. Every item is click-to-act.</div>
+      <div class="card-desc">A Machine section (Git, bun, the aidlc CLI, Machine Health) and a Workspace section (Setup, AIDLC Framework version, Workspace Health), then the analytics dashboard and this documentation. Every item is click-to-act.</div>
     </div>
     <div class="card">
       <div class="card-title">Workflow Progress</div>
@@ -211,7 +211,8 @@ export class DocsPanel {
   <h3>Setup & System</h3>
   <table>
     <tr><th>Command</th><th>What it does</th></tr>
-    <tr><td><code>Set Up AIDLC in Workspace</code></td><td>One-click framework installation</td></tr>
+    <tr><td><code>Set Up AIDLC Workspace</code></td><td>One-click workspace setup (installs the aidlc CLI first if missing)</td></tr>
+    <tr><td><code>Install AI-DLC CLI</code></td><td>Install the aidlc CLI on this machine only</td></tr>
     <tr><td><code>/aidlc --doctor</code></td><td>Run health check</td></tr>
     <tr><td><code>/aidlc --doctor --export</code></td><td>Export diagnostic report</td></tr>
     <tr><td><code>Check for Updates</code></td><td>Check if newer version is available</td></tr>

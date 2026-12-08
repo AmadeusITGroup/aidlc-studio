@@ -1,4 +1,4 @@
-import { DoctorResult } from './doctorParser';
+import { DoctorCheck, DoctorResult } from './doctorParser';
 
 /**
  * Last doctor result of this window, shared so views (e.g. the System view's
@@ -51,4 +51,37 @@ export function summarizeDoctorHealth(result: DoctorResult): DoctorHealthSummary
     return { state: 'warn', description: `Passing, ${plural(warned, 'warning')}` };
   }
   return { state: 'pass', description: `Passing (${plural(passed, 'check')})` };
+}
+
+function withChecks(result: DoctorResult, checks: DoctorCheck[], passed: boolean): DoctorResult {
+  return {
+    ...result,
+    passed,
+    checks,
+    failures: checks.filter((c) => c.severity === 'fail').map((c) => c.message),
+    warnings: checks.filter((c) => c.severity === 'warn').map((c) => c.message),
+  };
+}
+
+/**
+ * Split a doctor result between the machine and the workspace, by the section
+ * doctor names for each check. A check without a section is a workspace check;
+ * machine is null when doctor names no machine check.
+ */
+export function splitDoctorResult(result: DoctorResult): { machine: DoctorResult | null; workspace: DoctorResult } {
+  const machineChecks = result.checks.filter((c) => c.section === 'machine');
+  if (machineChecks.length === 0) {
+    return { machine: null, workspace: result };
+  }
+  const workspaceChecks = result.checks.filter((c) => c.section !== 'machine');
+  const failed = (checks: DoctorCheck[]) => checks.some((c) => c.severity === 'fail');
+  return {
+    machine: withChecks(result, machineChecks, !failed(machineChecks)),
+    // A failed run is the workspace's unless a machine check explains it.
+    workspace: withChecks(
+      result,
+      workspaceChecks,
+      !failed(workspaceChecks) && (result.passed || failed(machineChecks))
+    ),
+  };
 }
