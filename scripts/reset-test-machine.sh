@@ -11,7 +11,11 @@
 #     (each changed file is backed up next to itself first);
 #   - AIDLC Studio in VS Code, VS Code Insiders and Kiro, and its global state;
 #   - Studio's temporary clone folder;
-#   - with --project DIR: AI-DLC's files in that test project;
+#   - with --project DIR: AI-DLC's files in that test project: aidlc/, the
+#     engine folders, AGENTS.md, the files `aidlc config` recorded elsewhere
+#     (.github/...), its blocks in .gitignore and .github/copilot-instructions.md,
+#     .vscode/settings.json when it holds only AI-DLC's settings, and the
+#     .github/ and .vscode/ folders left empty;
 #   - with --prerequisites (macOS only): the Homebrew git and python@3.12 an
 #     installer may have added. Linux system packages are never removed.
 # Nothing outside the home folder is touched, and sudo is never used.
@@ -154,20 +158,131 @@ step_temp() {
   remove_path "${TMPDIR:-/tmp}/amadeus-aidlc-setup"
 }
 
+# The files `aidlc config` recorded in an engine folder's manifest
+# (`"<path>": "sha256:..."` lines in its "files" map).
+manifest_files() {
+  sed -n 's/^ *"\([^"]*\/[^"]*\)": "sha256:[0-9a-f]*",\{0,1\}$/\1/p' "$1"
+}
+
+# The settings `aidlc config` added to .vscode/settings.json (the "entries" of
+# that file in the manifest's "rootContributions").
+manifest_settings_keys() {
+  sed -n '/"\.vscode\/settings\.json": {/,/^ *}/s/^ *"\([^"]*\)": "sha256:[0-9a-f]*",\{0,1\}$/\1/p' "$1" |
+    { grep -v -x hash || true; }
+}
+
+# The file without AI-DLC's managed blocks (`BEGIN AI-DLC:<marker>` ...
+# `END AI-DLC:<marker>`) and without the `aidlc/` entry Studio adds to .gitignore.
+strip_ai_dlc_lines() {
+  awk '
+    /BEGIN AI-DLC:/ { skip = 1; next }
+    skip { if (/END AI-DLC:/) { skip = 0 }; next }
+    $0 == "# Amadeus AIDLC working directory" { studio = 1; next }
+    studio && $0 == "aidlc/" { studio = 0; next }
+    { studio = 0; print }
+  ' "$1"
+}
+
+write_file() { printf '%s\n' "$2" >"$1"; }
+
+# Remove AI-DLC's lines from a file the project shares with it, and the file
+# when nothing else is left.
+clean_shared_file() {
+  local file="$1" kept
+  [ -f "$file" ] || return 0
+  kept="$(strip_ai_dlc_lines "$file")"
+  if [ "$kept" = "$(cat "$file")" ]; then
+    return 0
+  fi
+  if [ -z "$(printf '%s' "$kept" | tr -d '[:space:]')" ]; then
+    remove_path "$file"
+  else
+    act "remove the AI-DLC lines from $file" write_file "$file" "$kept"
+  fi
+}
+
+# Remove .vscode/settings.json when it holds only the settings AI-DLC added.
+clean_settings() {
+  local file="$1" keys="$2" patterns others
+  [ -f "$file" ] && [ -s "$keys" ] || return 0
+  patterns="$(sed 's/.*/"&":/' "$keys")"
+  if ! grep -q -F -e "$patterns" "$file"; then
+    return 0
+  fi
+  others="$(grep -v -E '^[[:space:]]*[{}]?[[:space:]]*$' "$file" | { grep -v -F -e "$patterns" || true; })"
+  if [ -z "$others" ]; then
+    remove_path "$file"
+  elif ((PLANNING)); then
+    printf '  - (not done) %s has other settings: remove %s from it by hand if needed\n' \
+      "$file" "$(tr '\n' ' ' <"$keys" | sed 's/ $//')"
+  fi
+}
+
+remove_listed() {
+  local dir="$1" rel
+  while IFS= read -r rel; do
+    rm -f -- "${dir:?}/$rel"
+  done <"$2"
+}
+
+# Remove the folders left empty under the given ones (they included).
+prune_empty_dirs() {
+  find "$@" -depth -type d -empty -delete
+}
+
 step_project() {
   [ -n "$PROJECT" ] || return 0
-  local dir entry
+  local dir entry engine manifest rel listed keys prune=()
   dir="$(cd "$PROJECT" && pwd)"
   if [ ! -d "$dir/aidlc" ] && [ ! -d "$dir/.kiro" ] && [ ! -d "$dir/.aidlc" ]; then
     warn "$dir has no AI-DLC install (aidlc/, .kiro/ or .aidlc/); leaving it alone"
     return 0
   fi
-  for entry in aidlc .kiro .aidlc AGENTS.md .github/hooks/aidlc.json; do
+
+  # What `aidlc config` recorded installing outside the folders removed whole
+  # below (e.g. the GitHub Copilot skills, agents and hooks under .github/).
+  listed="$(mktemp)"
+  keys="$(mktemp)"
+  for engine in .kiro .aidlc; do
+    manifest="$dir/$engine/tools/data/aidlc-manifest.json"
+    [ -f "$manifest" ] || continue
+    manifest_settings_keys "$manifest" >>"$keys"
+    while IFS= read -r rel; do
+      case "$rel" in /* | *..* | aidlc/* | .kiro/* | .aidlc/*) continue ;; esac
+      if [ -f "$dir/$rel" ]; then
+        printf '%s\n' "$rel" >>"$listed"
+      fi
+    done < <(manifest_files "$manifest")
+  done
+  if [ -s "$listed" ]; then
+    act "remove the $(sort -u "$listed" | wc -l | tr -d ' ') files AI-DLC recorded in $(cut -d/ -f1 "$listed" | sort -u | tr '\n' ' ' | sed 's/ $//')" \
+      remove_listed "$dir" "$listed"
+  fi
+  clean_settings "$dir/.vscode/settings.json" "$keys"
+  clean_shared_file "$dir/.gitignore"
+  clean_shared_file "$dir/.github/copilot-instructions.md"
+
+  for entry in aidlc .kiro .aidlc AGENTS.md; do
     remove_path "$dir/$entry"
   done
-  for entry in "$dir"/.github/skills/aidlc* "$dir"/.github/agents/aidlc-*; do
-    [ -e "$entry" ] && remove_path "$entry"
+  # An install without a manifest: its usual GitHub Copilot files.
+  if [ ! -s "$listed" ]; then
+    for entry in "$dir"/.github/hooks/aidlc.json "$dir"/.github/skills/aidlc* "$dir"/.github/agents/aidlc-*; do
+      if [ -e "$entry" ]; then
+        remove_path "$entry"
+      fi
+    done
+  fi
+
+  for entry in .github .vscode; do
+    if [ -d "$dir/$entry" ]; then
+      prune+=("$dir/$entry")
+    fi
   done
+  if ((${#prune[@]} > 0)); then
+    act "remove the folders left empty in .github/ and .vscode/" prune_empty_dirs "${prune[@]}"
+  fi
+  rm -f "$listed" "$keys"
   return 0
 }
 

@@ -13,7 +13,11 @@
       file in %TEMP% first);
     - AIDLC Studio in VS Code, VS Code Insiders and Kiro, and its global state;
     - Studio's temporary clone folder;
-    - with -Project DIR: AI-DLC's files in that test project;
+    - with -Project DIR: AI-DLC's files in that test project: aidlc\, the
+      engine folders, AGENTS.md, the files `aidlc config` recorded elsewhere
+      (.github\...), its blocks in .gitignore and
+      .github\copilot-instructions.md, .vscode\settings.json when it holds
+      only AI-DLC's settings, and the .github\ and .vscode\ folders left empty;
     - with -Prerequisites: Git and Python 3.12 through winget (packages an
       installer may add), and their user Path entries.
   The machine Path is not changed. Run it as the normal user, not as
@@ -166,6 +170,112 @@ function Step-Temp {
     Remove-ResetItem (Join-Path $env:TEMP "amadeus-aidlc-setup")
 }
 
+function Get-JsonValue {
+    param($Object, [string]$Name)
+    if ($null -eq $Object) { return $null }
+    $property = $Object.PSObject.Properties[$Name]
+    if ($property) { return $property.Value }
+    return $null
+}
+
+# What `aidlc config` recorded in the engine folders' manifests: the files it
+# installed outside the folders removed whole (e.g. the GitHub Copilot skills,
+# agents and hooks under .github\), and the settings it added to
+# .vscode\settings.json.
+function Read-AidlcManifests {
+    param([string]$Dir)
+    $files = New-Object System.Collections.Generic.List[string]
+    $settings = New-Object System.Collections.Generic.List[string]
+    foreach ($engine in @(".kiro", ".aidlc")) {
+        $manifest = Join-Path $Dir "$engine\tools\data\aidlc-manifest.json"
+        if (-not (Test-Path -LiteralPath $manifest -PathType Leaf)) { continue }
+        try {
+            $data = Get-Content -LiteralPath $manifest -Raw -Encoding UTF8 | ConvertFrom-Json
+        } catch {
+            Write-Warning "could not read ${manifest}: $($_.Exception.Message)"
+            continue
+        }
+        $map = Get-JsonValue $data "files"
+        if ($map) {
+            foreach ($name in @($map.PSObject.Properties | ForEach-Object { $_.Name })) {
+                if ($name -match '^(aidlc|\.kiro|\.aidlc)/' -or $name.Contains('..') -or $name.StartsWith('/')) { continue }
+                $file = Join-Path $Dir ($name -replace '/', '\')
+                if (Test-Path -LiteralPath $file -PathType Leaf) { $files.Add($file) }
+            }
+        }
+        $vscode = Get-JsonValue (Get-JsonValue $data "rootContributions") ".vscode/settings.json"
+        $entries = Get-JsonValue $vscode "entries"
+        if ($entries) {
+            foreach ($key in @($entries.PSObject.Properties | ForEach-Object { $_.Name })) { $settings.Add($key) }
+        }
+    }
+    return [pscustomobject]@{
+        Files    = @($files | Sort-Object -Unique)
+        Settings = @($settings | Sort-Object -Unique)
+    }
+}
+
+# The lines without AI-DLC's managed blocks (`BEGIN AI-DLC:<marker>` ...
+# `END AI-DLC:<marker>`) and without the `aidlc/` entry Studio adds to .gitignore.
+function Remove-AidlcLines {
+    param([string[]]$Lines)
+    $kept = New-Object System.Collections.Generic.List[string]
+    $skip = $false
+    $studio = $false
+    foreach ($line in $Lines) {
+        if ($skip) {
+            if ($line -match 'END AI-DLC:') { $skip = $false }
+            continue
+        }
+        if ($line -match 'BEGIN AI-DLC:') { $skip = $true; continue }
+        if ($line -eq '# Amadeus AIDLC working directory') { $studio = $true; continue }
+        if ($studio -and $line -eq 'aidlc/') { $studio = $false; continue }
+        $studio = $false
+        $kept.Add($line)
+    }
+    # Unrolled: callers collect the lines with @(...).
+    return $kept.ToArray()
+}
+
+# Remove AI-DLC's lines from a file the project shares with it, and the file
+# when nothing else is left.
+function Clear-SharedFile {
+    param([string]$File)
+    if (-not (Test-Path -LiteralPath $File -PathType Leaf)) { return }
+    $lines = @(Get-Content -LiteralPath $File -Encoding UTF8)
+    $kept = @(Remove-AidlcLines $lines)
+    if ($kept.Count -eq $lines.Count) { return }
+    if (-not ($kept -join '').Trim()) {
+        Remove-ResetItem $File
+        return
+    }
+    Invoke-Step "remove the AI-DLC lines from $File" {
+        [IO.File]::WriteAllLines($File, [string[]]$kept)
+    }.GetNewClosure()
+}
+
+# Remove .vscode\settings.json when it holds only the settings AI-DLC added.
+function Clear-VsCodeSettings {
+    param([string]$File, [string[]]$Keys)
+    if ($Keys.Count -eq 0 -or -not (Test-Path -LiteralPath $File -PathType Leaf)) { return }
+    $ours = 0
+    $others = 0
+    foreach ($line in @(Get-Content -LiteralPath $File -Encoding UTF8)) {
+        if ($line -match '^\s*[{}]?\s*$') { continue }
+        $matched = $false
+        foreach ($key in $Keys) {
+            if ($line.Contains('"' + $key + '":')) { $matched = $true; break }
+        }
+        if ($matched) { $ours++ } else { $others++ }
+    }
+    if ($ours -eq 0) { return }
+    if ($others -eq 0) {
+        Remove-ResetItem $File
+    } elseif ($script:Planning) {
+        Write-Host "  - (not done) $File has other settings: remove $($Keys -join ' ') from it by hand if needed"
+    }
+}
+
 function Step-Project {
     if (-not $Project) { return }
     $dir = (Resolve-Path -LiteralPath $Project).Path
@@ -174,12 +284,47 @@ function Step-Project {
         Write-Warning "$dir has no AI-DLC install (aidlc\, .kiro\ or .aidlc\); leaving it alone"
         return
     }
-    foreach ($entry in @("aidlc", ".kiro", ".aidlc", "AGENTS.md", ".github\hooks\aidlc.json")) {
+
+    $recorded = Read-AidlcManifests $dir
+    $files = $recorded.Files
+    if ($files.Count -gt 0) {
+        $folders = @($files | ForEach-Object { $_.Substring($dir.Length).TrimStart('\', '/').Split([char[]]'\/')[0] } |
+            Sort-Object -Unique) -join ' '
+        Invoke-Step "remove the $($files.Count) files AI-DLC recorded in $folders" {
+            foreach ($file in $files) { Remove-Item -LiteralPath $file -Force }
+        }.GetNewClosure()
+    }
+    Clear-VsCodeSettings (Join-Path $dir ".vscode\settings.json") $recorded.Settings
+    Clear-SharedFile (Join-Path $dir ".gitignore")
+    Clear-SharedFile (Join-Path $dir ".github\copilot-instructions.md")
+
+    foreach ($entry in @("aidlc", ".kiro", ".aidlc", "AGENTS.md")) {
         Remove-ResetItem (Join-Path $dir $entry)
     }
-    foreach ($pattern in @(".github\skills\aidlc*", ".github\agents\aidlc-*")) {
-        Get-ChildItem -Path (Join-Path $dir $pattern) -Force -ErrorAction SilentlyContinue |
-            ForEach-Object { Remove-ResetItem $_.FullName }
+    # An install without a manifest: its usual GitHub Copilot files.
+    if ($files.Count -eq 0) {
+        Remove-ResetItem (Join-Path $dir ".github\hooks\aidlc.json")
+        foreach ($pattern in @(".github\skills\aidlc*", ".github\agents\aidlc-*")) {
+            Get-ChildItem -Path (Join-Path $dir $pattern) -Force -ErrorAction SilentlyContinue |
+                ForEach-Object { Remove-ResetItem $_.FullName }
+        }
+    }
+
+    $roots = @(@(".github", ".vscode") | ForEach-Object { Join-Path $dir $_ } |
+        Where-Object { Test-Path -LiteralPath $_ -PathType Container })
+    if ($roots.Count -gt 0) {
+        Invoke-Step "remove the folders left empty in .github\ and .vscode\" {
+            foreach ($root in $roots) {
+                # Deepest first, so a folder emptied by its children goes too.
+                $folders = @(Get-ChildItem -LiteralPath $root -Directory -Recurse -Force -ErrorAction SilentlyContinue |
+                    Sort-Object { $_.FullName.Length } -Descending) + @(Get-Item -LiteralPath $root -Force)
+                foreach ($folder in $folders) {
+                    if (-not (Get-ChildItem -LiteralPath $folder.FullName -Force | Select-Object -First 1)) {
+                        Remove-Item -LiteralPath $folder.FullName -Force
+                    }
+                }
+            }
+        }.GetNewClosure()
     }
 }
 
