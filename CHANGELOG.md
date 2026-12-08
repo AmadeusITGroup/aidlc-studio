@@ -29,6 +29,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Messages say "the AI chat" instead of "Kiro chat".
 - No IDE restart after the first setup: Studio picks up the PATH changes the
   installers made, for the window and for new terminals.
+- The installer terminal no longer has to be closed: Studio reloads PATH and
+  the System view as soon as the CLI appears or an installer command ends.
+  Setup, Update and Doctor re-read PATH before they run. The System view also
+  refreshes after an update, and when `aidlc config` runs in a terminal.
 
 ### Changed
 

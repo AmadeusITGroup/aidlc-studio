@@ -26,6 +26,7 @@ import {
 } from './installCommands';
 import { readAidlcInstall } from './aidlcInstallReader';
 import { detectCliPresence } from './cliPresence';
+import { refreshToolPath } from './toolPath';
 import {
   detectInstalls,
   detectWorkspaceInstall,
@@ -254,6 +255,9 @@ export class RuleLoader {
     } else {
       await Shell.run(installCmd, { timeout: 180000, cwd: workspaceUri.fsPath });
     }
+    // The installer just added its folders to PATH: pick them up before
+    // `aidlc config` and doctor run, and for new terminals.
+    await refreshToolPath(this.context, (line) => this.outputChannel?.appendLine(line));
 
     await this.configureProject(workspaceUri, variant, options);
     // PATH for hook shells is handled after doctor (see fixHookShellPath):
