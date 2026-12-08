@@ -3,10 +3,28 @@ import { AidlcConfigStoppedError, ConfigureOptions, RuleLoader, RepoAccessError 
 import { BunInstaller } from '../services/bunInstaller';
 import { VariantAccessChecker, isAccessGated } from '../services/variantAccessChecker';
 import { AidlcCli } from '../services/aidlcCli';
-import { AIDLC_VARIANTS, AidlcVariant, getVariant } from '../services/variants';
-import { amadeusInstallNextSteps, amadeusManualInstallHint } from '../services/installCommands';
+import {
+  AIDLC_VARIANTS,
+  AidlcHarness,
+  AidlcVariant,
+  getVariant,
+  HARNESS_LABELS,
+  resolveHarness,
+} from '../services/variants';
+import {
+  amadeusInstallNextSteps,
+  amadeusManualInstallHint,
+  HarnessAdditionVerdict,
+} from '../services/installCommands';
 import { detectCliPresence } from '../services/cliPresence';
-import { installMatchesHost, installsDisplayName } from '../services/harnessLayout';
+import {
+  engineDirIsFree,
+  HARNESS_ENGINE_DIRS,
+  harnessesForFreeEngineDirs,
+  InstalledHarness,
+  installMatchesHost,
+  installsDisplayName,
+} from '../services/harnessLayout';
 
 /** Sets up this editor's harness beside the project's installed ones. */
 const ADD_EDITOR_HARNESS = "Add this editor's harness";
@@ -40,19 +58,46 @@ export class SetupCommand {
       // editor's (RuleLoader.configureProject).
       this.configureOptions = {};
       const { configured: isConfigured, installs } = await this.ruleLoader.workspaceInstall();
+
+      // CLI-FIRST: both AWS and Amadeus install a binary named `aidlc` to the
+      // SAME machine location, so there is only ever ONE `aidlc` on PATH. When
+      // one is present its variant is DETECTED from on-disk metadata (no "AWS
+      // or Amadeus?" question), and it is what says which harnesses can share
+      // this project. The variant picker appears ONLY when no CLI exists.
+      const presence = await detectCliPresence();
+      const cliVariant = presence.present ? getVariant(presence.variantId ?? 'aws') : null;
+
       const names = installs.length > 0 ? installsDisplayName(installs) : null;
       const mismatch = installs.length > 0 && !installs.some((install) => installMatchesHost(install));
       const setUpFor = mismatch ? `${names}, which does not match this editor` : names;
       if (setUpFor) {
         this.outputChannel.appendLine(`Existing AIDLC install detected: ${setUpFor}.`);
       }
-      if (isConfigured) {
+      const hostVerdict = mismatch && cliVariant
+        ? await this.hostHarnessVerdict(workspaceFolder.uri, cliVariant, installs)
+        : 'unknown';
+
+      if (installs.length === 0) {
+        if (cliVariant && !(await this.pickHarnessesForNewProject(cliVariant))) {
+          return;
+        }
+      } else if (hostVerdict === 'refused') {
+        // This CLI keeps the harnesses apart: say so instead of offering to add one.
+        if (!(await this.warnHarnessKeptApart(workspaceFolder.uri, names ?? '', isConfigured))) {
+          return;
+        }
+      } else if (isConfigured) {
+        const beside = !mismatch && cliVariant
+          ? await this.harnessesToAddBeside(workspaceFolder.uri, cliVariant, installs)
+          : [];
+        const addButtons = new Map(beside.map((harness) => [`Add ${HARNESS_LABELS[harness]}`, harness]));
         const summary = setUpFor
           ? `AIDLC is already installed in this workspace for ${setUpFor}. Reinstall keeps ${names}.`
           : 'AIDLC is already installed in this workspace.';
         const choice = await vscode.window.showWarningMessage(
           `${summary} What would you like to do?`,
           ...(mismatch ? [ADD_EDITOR_HARNESS] : []),
+          ...addButtons.keys(),
           'Reinstall (overwrite)',
           'Run Doctor Only',
           'Cancel'
@@ -61,8 +106,11 @@ export class SetupCommand {
           await this.runDoctor(workspaceFolder.uri);
           return;
         }
+        const added = choice ? addButtons.get(choice) : undefined;
         if (choice === ADD_EDITOR_HARNESS) {
           this.configureOptions = { addHostHarness: true };
+        } else if (added) {
+          this.configureOptions = { harnesses: [added] };
         } else if (choice !== 'Reinstall (overwrite)') {
           return;
         }
@@ -78,14 +126,6 @@ export class SetupCommand {
           this.configureOptions = { addHostHarness: true };
         }
       }
-
-      // CLI-FIRST decision point. Both AWS and Amadeus install a binary named
-      // `aidlc` to the SAME machine location — there is only ever ONE `aidlc`
-      // on PATH — so when a CLI is already present we DETECT its variant from
-      // on-disk metadata and configure this project with it, instead of asking
-      // "AWS or Amadeus?". The variant picker appears ONLY when no CLI exists
-      // and we must bootstrap one.
-      const presence = await detectCliPresence();
 
       // false = setup did not configure this project (Amadeus installer
       // launched in a terminal, or an Amadeus failure already reported).
@@ -151,6 +191,112 @@ export class SetupCommand {
       // Still refresh so any partial state is reflected
       await this.onStatusChange();
     }
+  }
+
+  /**
+   * Whether the installed CLI would add this editor's harness beside the
+   * project's installs: refused when its engine dir is taken (config would
+   * switch that harness in place) or the CLI's dry run refuses it; unknown
+   * when the variant has no harness for this editor.
+   */
+  private async hostHarnessVerdict(
+    workspaceUri: vscode.Uri,
+    variant: AidlcVariant,
+    installs: readonly InstalledHarness[]
+  ): Promise<HarnessAdditionVerdict> {
+    const { harness, fellBack } = resolveHarness(variant);
+    if (fellBack) { return 'unknown'; }
+    if (!engineDirIsFree(harness, installs)) { return 'refused'; }
+    return this.ruleLoader.probeHarnessAddition(workspaceUri, harness);
+  }
+
+  /**
+   * The harnesses the installed CLI would set up beside the project's
+   * installs, one per free engine dir, each confirmed by a dry run.
+   */
+  private async harnessesToAddBeside(
+    workspaceUri: vscode.Uri,
+    variant: AidlcVariant,
+    installs: readonly InstalledHarness[]
+  ): Promise<AidlcHarness[]> {
+    const allowed: AidlcHarness[] = [];
+    for (const harness of harnessesForFreeEngineDirs(variant.supportedHarnesses, installs)) {
+      if ((await this.ruleLoader.probeHarnessAddition(workspaceUri, harness)) === 'allowed') {
+        allowed.push(harness);
+      }
+    }
+    return allowed;
+  }
+
+  /**
+   * A new project, with a CLI present: when that CLI sets several harnesses
+   * up in one project, ask which (this editor's ticked); otherwise keep the
+   * one-harness setup. False when the user cancelled.
+   */
+  private async pickHarnessesForNewProject(variant: AidlcVariant): Promise<boolean> {
+    const { harness: primary, fellBack } = resolveHarness(variant);
+    const others = harnessesForFreeEngineDirs(
+      variant.supportedHarnesses,
+      [{ engineDir: HARNESS_ENGINE_DIRS[primary] }]
+    );
+    const allowed = await this.ruleLoader.harnessesAllowedTogether(primary, others);
+    if (allowed.length === 0) {
+      return true;
+    }
+    const picked = await vscode.window.showQuickPick(
+      [primary, ...allowed].map((harness) => ({
+        label: HARNESS_LABELS[harness],
+        description: harness === primary && !fellBack ? "this editor's harness" : undefined,
+        picked: harness === primary,
+        harness,
+      })),
+      {
+        canPickMany: true,
+        title: 'Set up AI-DLC for which harnesses?',
+        placeHolder: 'This AI-DLC version can set up several harnesses in one project',
+      }
+    );
+    if (!picked || picked.length === 0) {
+      this.outputChannel.appendLine('Setup cancelled: no harness selected.');
+      return false;
+    }
+    this.configureOptions = { harnesses: picked.map((item) => item.harness) };
+    this.outputChannel.appendLine(
+      `Setting up ${picked.map((item) => `${item.label} (${item.harness})`).join(' and ')}.`
+    );
+    return true;
+  }
+
+  /**
+   * The installed CLI keeps this editor's harness apart from the project's:
+   * say so, without offering to add it. An installed project stays as it is
+   * (Run Doctor or Close: false). One set up partway can still be completed
+   * with its own harnesses (Continue: true).
+   */
+  private async warnHarnessKeptApart(
+    workspaceUri: vscode.Uri,
+    names: string,
+    configured: boolean
+  ): Promise<boolean> {
+    const keptApart = "This AI-DLC version can't install this editor's harness alongside it";
+    this.outputChannel.appendLine(`${keptApart} (${names}).`);
+    if (configured) {
+      const choice = await vscode.window.showWarningMessage(
+        `This workspace is already set up for ${names}. ${keptApart}, so the workspace stays as it is.`,
+        'Run Doctor',
+        'Close'
+      );
+      if (choice === 'Run Doctor') {
+        await this.runDoctor(workspaceUri);
+      }
+      return false;
+    }
+    const choice = await vscode.window.showWarningMessage(
+      `This project is set up for ${names}. ${keptApart}, so Setup completes the ${names} install only.`,
+      'Continue',
+      'Cancel'
+    );
+    return choice === 'Continue';
   }
 
   /**

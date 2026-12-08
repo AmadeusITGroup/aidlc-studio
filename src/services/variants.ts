@@ -60,6 +60,16 @@ export type DoctorMode = 'native' | 'bun-tool';
 export type AidlcHarness = 'kiro-ide' | 'kiro' | 'copilot';
 
 /**
+ * Names to show for a harness that is not installed yet (an installed one
+ * shows the product name its `harness.json` records).
+ */
+export const HARNESS_LABELS: Record<AidlcHarness, string> = {
+  'kiro-ide': 'Kiro IDE',
+  kiro: 'Kiro CLI',
+  copilot: 'GitHub Copilot',
+};
+
+/**
  * The name to type after `aidlc config --harness` for a recorded harness id,
  * for the CLI at `cliVersion`. Ids and names match, except Kiro CLI V2: from
  * core 2.11.4 id `kiro` is typed `kiro-v2`, and `kiro` means Kiro IDE.

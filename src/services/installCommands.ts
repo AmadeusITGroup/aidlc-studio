@@ -182,6 +182,26 @@ export function configRefusalLine(text: string | undefined): string | null {
 }
 
 /**
+ * Whether the installed CLI would set a harness up beside a project's
+ * installed ones, read from `aidlc config --harness <h> --dry-run` there:
+ *  - allowed: the plan ran (null `failure`), or the CLI only asks to refresh
+ *    an installed harness first (an install that predates shared onboarding,
+ *    or a shared block from a different release), which setup does anyway
+ *    before adding one;
+ *  - refused: the release keeps them apart (`... cannot coexist in one
+ *    project`, or a shared engine dir);
+ *  - unknown: anything else (no CLI, an unrelated failure).
+ */
+export type HarnessAdditionVerdict = 'allowed' | 'refused' | 'unknown';
+
+export function harnessAdditionVerdict(failure: string | null): HarnessAdditionVerdict {
+  if (failure === null) { return 'allowed'; }
+  if (/predates shared onboarding|from a different release/i.test(failure)) { return 'allowed'; }
+  if (/cannot coexist in one project/i.test(failure)) { return 'refused'; }
+  return 'unknown';
+}
+
+/**
  * True when `aidlc config` stopped on purpose and said what to do next: a
  * file conflict, or a refusal it explains itself (configRefusalLine).
  * Retrying with another binary, with `--harness` or the installer cannot help.

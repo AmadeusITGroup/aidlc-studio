@@ -1,7 +1,15 @@
 import * as vscode from 'vscode';
 import * as path from 'path';
 import { Shell } from './shell';
-import { AidlcVariant, getDefaultVariant, getVariant, harnessCliName, resolveHarness } from './variants';
+import {
+  AidlcHarness,
+  AidlcVariant,
+  getDefaultVariant,
+  getVariant,
+  HARNESS_LABELS,
+  harnessCliName,
+  resolveHarness,
+} from './variants';
 import {
   aidlcBinaryCandidates,
   amadeusInstallNextSteps,
@@ -11,6 +19,8 @@ import {
   configRefusalLine,
   configStoppedOnPurpose,
   doctorReportsInteractiveOnlyPath,
+  HarnessAdditionVerdict,
+  harnessAdditionVerdict,
   reportsConfigConflict,
 } from './installCommands';
 import { readAidlcInstall } from './aidlcInstallReader';
@@ -64,11 +74,21 @@ export class AidlcConfigStoppedError extends Error {
   }
 }
 
-/** How setup configures an installed project (see RuleLoader.configureProject). */
+/** How setup configures the project (see RuleLoader.configureProject). */
 export interface ConfigureOptions {
   /** Also set up the host IDE's harness beside the installed ones, when it is not one of them. */
   addHostHarness?: boolean;
+  /**
+   * Harnesses to set up, in order: on a new project instead of the host
+   * IDE's alone, on an installed one beside its harnesses (after refreshing
+   * them). Setup only passes harnesses the CLI allows together (see
+   * probeHarnessAddition and harnessesAllowedTogether).
+   */
+  harnesses?: AidlcHarness[];
 }
+
+/** globalState key: what each CLI release answered when asked to set two harnesses up together. */
+const HARNESS_PAIRS_KEY = 'aidlc.harnessPairs';
 
 /**
  * What a failed command printed (stderr, then stdout, which Shell attaches to
@@ -344,13 +364,15 @@ export class RuleLoader {
 
   /**
    * `aidlc config` for this workspace.
-   *  - A new project gets the host IDE's harness clamped to the variant
-   *    (resolveHarness): kiro-ide or copilot, which every release accepts.
+   *  - A new project gets `harnesses` when given, else the host IDE's harness
+   *    clamped to the variant (resolveHarness): kiro-ide or copilot, which
+   *    every release accepts.
    *  - An installed project keeps its harnesses, each refreshed as
    *    refreshTargets says (the CLI keeps a lone harness itself).
    *  - With `addHostHarness`, when the host IDE's harness is not installed,
    *    it is then set up beside the others (where the CLI allows it), after
    *    the refresh, since harnesses sharing a block must be on one release.
+   *    `harnesses` are set up beside them the same way.
    */
   private async configureProject(
     workspaceUri: vscode.Uri,
@@ -358,6 +380,12 @@ export class RuleLoader {
     options: ConfigureOptions = {}
   ): Promise<void> {
     const installs = await detectInstalls(workspaceUri);
+    if (installs.length === 0 && options.harnesses?.length) {
+      for (const harness of options.harnesses) {
+        await this.runAidlcConfig(workspaceUri, harness);
+      }
+      return;
+    }
     if (installs.length > 0) {
       const hostInstalled = installs.some((install) => installMatchesHost(install));
       this.outputChannel?.appendLine(
@@ -366,6 +394,10 @@ export class RuleLoader {
       );
       for (const target of await this.refreshTargets(installs)) {
         await this.runAidlcConfig(workspaceUri, target);
+      }
+      for (const harness of options.harnesses ?? []) {
+        this.outputChannel?.appendLine(`Adding ${HARNESS_LABELS[harness]} (${harness}) beside it.`);
+        await this.runAidlcConfig(workspaceUri, harness);
       }
       if (hostInstalled || !options.addHostHarness) { return; }
     }
@@ -383,6 +415,71 @@ export class RuleLoader {
       this.outputChannel?.appendLine(`Adding this editor's harness (${harness}) beside it.`);
     }
     await this.runAidlcConfig(workspaceUri, harness);
+  }
+
+  /**
+   * Whether the installed CLI would set `harness` up beside this project's
+   * installed harnesses: a dry run, `aidlc config --harness <h> --dry-run`,
+   * which changes nothing (see harnessAdditionVerdict). `harness` is
+   * kiro-ide or copilot, typed as is by every release.
+   */
+  async probeHarnessAddition(workspaceUri: vscode.Uri, harness: AidlcHarness): Promise<HarnessAdditionVerdict> {
+    try {
+      await this.runAidlcCommand(workspaceUri, `config --harness ${harness} --dry-run`, 60000, { quiet: true });
+      return harnessAdditionVerdict(null);
+    } catch (e) {
+      return harnessAdditionVerdict(e instanceof Error ? `${e.message}\n${cliOutput(e)}` : String(e));
+    }
+  }
+
+  /**
+   * Which of `others` the installed CLI sets up beside `first` in one
+   * project. A new project has nothing to dry-run against, so each pair is
+   * tried once per CLI release in a scratch folder (`aidlc config --harness
+   * <first> --yes`, then probeHarnessAddition), deleted afterwards, and the
+   * answer is remembered. Only an allowed pair is returned: none when the
+   * CLI release is unknown or the trial fails. Never throws.
+   */
+  async harnessesAllowedTogether(first: AidlcHarness, others: readonly AidlcHarness[]): Promise<AidlcHarness[]> {
+    if (others.length === 0) { return []; }
+    const cliVersion = (await detectCliPresence().catch(() => null))?.version ?? null;
+    if (!cliVersion) { return []; }
+    const known = { ...(this.context.globalState.get<Record<string, HarnessAdditionVerdict>>(HARNESS_PAIRS_KEY) ?? {}) };
+    const pairKey = (other: AidlcHarness) => `${cliVersion} ${first} ${other}`;
+    const untried = others.filter((other) => known[pairKey(other)] === undefined);
+    if (untried.length > 0) {
+      for (const [other, verdict] of await this.tryHarnessPairs(first, untried)) {
+        // An unknown answer (a failed trial) is not kept: it is tried again next time.
+        if (verdict !== 'unknown') { known[pairKey(other)] = verdict; }
+      }
+      await this.context.globalState.update(HARNESS_PAIRS_KEY, known);
+    }
+    return others.filter((other) => known[pairKey(other)] === 'allowed');
+  }
+
+  /** harnessesAllowedTogether's trial in a scratch folder; every answer unknown when `first` cannot be set up. */
+  private async tryHarnessPairs(
+    first: AidlcHarness,
+    others: readonly AidlcHarness[]
+  ): Promise<Map<AidlcHarness, HarnessAdditionVerdict>> {
+    const answers = new Map<AidlcHarness, HarnessAdditionVerdict>(others.map((other) => [other, 'unknown']));
+    let scratch: string | null = null;
+    try {
+      scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'aidlc-studio-harnesses-'));
+      const scratchUri = vscode.Uri.file(scratch);
+      this.outputChannel?.appendLine('Checking which harnesses this aidlc CLI sets up together (in a scratch folder)...');
+      await this.runAidlcCommand(scratchUri, `config --harness ${first} --yes`, 60000, { quiet: true });
+      for (const other of others) {
+        answers.set(other, await this.probeHarnessAddition(scratchUri, other));
+      }
+    } catch (e) {
+      this.outputChannel?.appendLine(
+        `Could not check which harnesses go together: ${e instanceof Error ? e.message : String(e)}`
+      );
+    } finally {
+      if (scratch) { fs.rmSync(scratch, { recursive: true, force: true }); }
+    }
+    return answers;
   }
 
   /**
@@ -472,12 +569,18 @@ export class RuleLoader {
    * CLI's own line. Otherwise the last error is thrown once all candidates
    * fail.
    */
-  private async runAidlcCommand(workspaceUri: vscode.Uri, args: string, timeout = 60000): Promise<string> {
+  private async runAidlcCommand(
+    workspaceUri: vscode.Uri,
+    args: string,
+    timeout = 60000,
+    /** quiet: do not stream the CLI's output (a probe, not a step the user follows). */
+    { quiet = false }: { quiet?: boolean } = {}
+  ): Promise<string> {
     let lastError = new Error(`aidlc ${args} could not run.`);
     for (const binExpr of await this.aidlcBinExpressions()) {
       const cmd = `${binExpr} ${args}`;
       try {
-        const res = this.outputChannel
+        const res = this.outputChannel && !quiet
           ? await Shell.runStreaming(cmd, this.outputChannel, { timeout, cwd: workspaceUri.fsPath })
           : await Shell.run(cmd, { timeout, cwd: workspaceUri.fsPath });
         return `${res.stdout}\n${res.stderr}`.trim();

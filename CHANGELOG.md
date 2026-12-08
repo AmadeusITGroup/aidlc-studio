@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Setup offers several harnesses (Kiro IDE, GitHub Copilot) for one project
+  when the installed `aidlc` CLI sets them up together, and offers to add
+  another harness to an installed project. The CLI answers through a dry run.
+- When the installed CLI keeps harnesses apart, Setup says so for a project
+  set up for another harness and leaves the project as it is.
+
 ### Fixed
 
 - Projects set up for GitHub Copilot are detected as installed (#19).

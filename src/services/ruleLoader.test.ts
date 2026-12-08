@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // --- Mutable test state the mocks read from ---
@@ -6,7 +7,7 @@ let existingPaths: Set<string>;
 // Map of workspaceState keys -> values.
 let workspaceState: Map<string, unknown>;
 // Function the Shell.run mock delegates to (lets each test drive binary output).
-let shellRun: (command: string) => Promise<{ stdout: string; stderr: string }>;
+let shellRun: (command: string, options?: { cwd?: string }) => Promise<{ stdout: string; stderr: string }>;
 // Map of absolute file path -> text content for the on-disk install reader.
 let diskFiles: Map<string, string>;
 // Map of absolute dir path -> entry names for readDirectory.
@@ -60,7 +61,7 @@ vi.mock('vscode', () => {
 
 vi.mock('./shell', () => ({
   Shell: {
-    run: (command: string) => shellRun(command),
+    run: (command: string, options?: { cwd?: string }) => shellRun(command, options),
   },
 }));
 
@@ -75,11 +76,17 @@ function stamp(distribution: string, harnessDir: string): void {
   diskFiles.set(file, JSON.stringify({ schemaVersion: 1, distribution, harnessDir, frameworkVersion: '2.10.0' }));
 }
 
+// Map of globalState keys -> values (kept across RuleLoader instances within a test).
+let globalState: Map<string, unknown>;
 function makeContext() {
   return {
     workspaceState: {
       get: (key: string) => workspaceState.get(key),
       update: (key: string, value: unknown) => { workspaceState.set(key, value); return Promise.resolve(); },
+    },
+    globalState: {
+      get: (key: string) => globalState.get(key),
+      update: (key: string, value: unknown) => { globalState.set(key, value); return Promise.resolve(); },
     },
   } as unknown as import('vscode').ExtensionContext;
 }
@@ -87,6 +94,7 @@ function makeContext() {
 beforeEach(() => {
   existingPaths = new Set();
   workspaceState = new Map();
+  globalState = new Map();
   diskFiles = new Map();
   diskDirs = new Map();
   terminals.length = 0;
@@ -472,6 +480,117 @@ describe("adding this editor's harness beside the installed one", () => {
     expect(error).toBeInstanceOf(AidlcConfigStoppedError);
     expect((error as Error).message).toBe(refusal);
     expect(seen).toEqual(['config --yes', 'config --harness kiro-ide --yes']);
+  });
+});
+
+describe('setting several harnesses up (ConfigureOptions.harnesses)', () => {
+  const ws = { path: '/ws', fsPath: '/ws' } as unknown as import('vscode').Uri;
+
+  it('a new project gets each picked harness, in order, instead of the host one alone', async () => {
+    const seen = fakeCli('2.11.4');
+    await new RuleLoader(makeContext())
+      .configureWorkspaceForVariant(ws, getVariant('aws'), { harnesses: ['kiro-ide', 'copilot'] });
+    expect(seen).toEqual(['config --harness kiro-ide --yes', 'config --harness copilot --yes']);
+  });
+
+  it('an installed project is refreshed first, then the harness is added beside it', async () => {
+    stamp('kiro-ide', '.kiro');
+    const seen = fakeCli('2.11.4');
+    await new RuleLoader(makeContext())
+      .configureWorkspaceForVariant(ws, getVariant('aws'), { harnesses: ['copilot'] });
+    expect(seen).toEqual(['config --yes', 'config --harness copilot --yes']);
+  });
+});
+
+/** The CLI's refusal of a harness beside an installed one (exit 4), as it prints it. */
+const coexistRefusal = (cmd: string, line: string) =>
+  Object.assign(new Error(`Command failed: ${cmd}\n`), { code: 4, stdout: `error: ${line}\n`, stderr: '' });
+
+describe('probeHarnessAddition (a dry run of adding a harness)', () => {
+  const ws = { path: '/ws', fsPath: '/ws' } as unknown as import('vscode').Uri;
+
+  it('runs `config --harness <h> --dry-run` and reads a clean plan as allowed', async () => {
+    const seen = fakeCli('2.11.4');
+    expect(await new RuleLoader(makeContext()).probeHarnessAddition(ws, 'copilot')).toBe('allowed');
+    expect(seen).toEqual(['config --harness copilot --dry-run']);
+  });
+
+  it('reads "cannot coexist" as refused', async () => {
+    fakeCli('2.11.4', (c) => coexistRefusal(c,
+      'harness copilot shares AGENTS.md with installed kiro; they cannot coexist in one project'));
+    expect(await new RuleLoader(makeContext()).probeHarnessAddition(ws, 'copilot')).toBe('refused');
+  });
+
+  it('reads "refresh the older install first" as allowed: setup refreshes installed harnesses before adding', async () => {
+    fakeCli('2.11.4', (c) => coexistRefusal(c,
+      'harness copilot shares AGENTS.md with installed kiro-ide, whose install predates shared onboarding; ' +
+      'run aidlc config --harness kiro-ide first - if it still refuses afterwards, its AGENTS.md is exclusive ' +
+      'and they cannot coexist in one project'));
+    expect(await new RuleLoader(makeContext()).probeHarnessAddition(ws, 'copilot')).toBe('allowed');
+  });
+
+  it('reads any other failure as unknown', async () => {
+    fakeCli('2.11.4', () => new Error('aidlc: command not found'));
+    expect(await new RuleLoader(makeContext()).probeHarnessAddition(ws, 'copilot')).toBe('unknown');
+  });
+});
+
+describe('harnessesAllowedTogether (a new project: tried once per CLI release in a scratch folder)', () => {
+  /** A CLI that sets `first` up, then answers the dry run of each other per `refuse`; records each command's folder. */
+  function scratchCli(cliVersion: string | null, refuse: (cmd: string) => boolean) {
+    const runs: { args: string; cwd: string | undefined }[] = [];
+    shellRun = async (c: string, opts?: { cwd?: string }) => {
+      if (/--version$/.test(c)) {
+        if (cliVersion === null) { throw new Error('no binary'); }
+        return { stdout: `aidlc ${cliVersion}`, stderr: '' };
+      }
+      runs.push({ args: configArgs(c), cwd: opts?.cwd });
+      if (refuse(c)) { throw coexistRefusal(c, 'they cannot coexist in one project'); }
+      return { stdout: 'done', stderr: '' };
+    };
+    return runs;
+  }
+
+  it('sets the first harness up in a scratch folder, dry-runs the others there, then deletes it', async () => {
+    const runs = scratchCli('2.11.4', () => false);
+    const allowed = await new RuleLoader(makeContext()).harnessesAllowedTogether('copilot', ['kiro-ide']);
+    expect(allowed).toEqual(['kiro-ide']);
+    expect(runs.map((r) => r.args)).toEqual(['config --harness copilot --yes', 'config --harness kiro-ide --dry-run']);
+    const scratch = runs[0].cwd!;
+    expect(scratch).not.toBe('/ws');
+    expect(runs[1].cwd).toBe(scratch);
+    expect(existsSync(scratch)).toBe(false);
+  });
+
+  it('returns none when the CLI refuses the pair', async () => {
+    scratchCli('2.11.4', (c) => c.includes('--dry-run'));
+    expect(await new RuleLoader(makeContext()).harnessesAllowedTogether('copilot', ['kiro-ide'])).toEqual([]);
+  });
+
+  it('remembers the answer for the CLI release, and asks again for another release', async () => {
+    let runs = scratchCli('2.11.4', () => false);
+    await new RuleLoader(makeContext()).harnessesAllowedTogether('copilot', ['kiro-ide']);
+    runs = scratchCli('2.11.4', () => true);
+    expect(await new RuleLoader(makeContext()).harnessesAllowedTogether('copilot', ['kiro-ide'])).toEqual(['kiro-ide']);
+    expect(runs).toEqual([]);
+    runs = scratchCli('2.11.5', (c) => c.includes('--dry-run'));
+    expect(await new RuleLoader(makeContext()).harnessesAllowedTogether('copilot', ['kiro-ide'])).toEqual([]);
+    expect(runs).toHaveLength(2);
+  });
+
+  it('a failed trial gives none and is tried again next time', async () => {
+    let runs = scratchCli('2.11.4', (c) => !c.includes('--dry-run'));
+    expect(await new RuleLoader(makeContext()).harnessesAllowedTogether('copilot', ['kiro-ide'])).toEqual([]);
+    expect(runs.some((r) => r.args.includes('--dry-run'))).toBe(false);
+    runs = scratchCli('2.11.4', () => false);
+    expect(await new RuleLoader(makeContext()).harnessesAllowedTogether('copilot', ['kiro-ide'])).toEqual(['kiro-ide']);
+    expect(runs).toHaveLength(2);
+  });
+
+  it('tries nothing when the CLI release is unknown', async () => {
+    const runs = scratchCli(null, () => false);
+    expect(await new RuleLoader(makeContext()).harnessesAllowedTogether('copilot', ['kiro-ide'])).toEqual([]);
+    expect(runs).toEqual([]);
   });
 });
 

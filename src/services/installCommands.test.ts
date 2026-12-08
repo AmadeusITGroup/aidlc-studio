@@ -10,8 +10,37 @@ import {
   configRefusalLine,
   configStoppedOnPurpose,
   doctorReportsInteractiveOnlyPath,
+  harnessAdditionVerdict,
   reportsConfigConflict,
 } from './installCommands';
+
+describe('harnessAdditionVerdict (a dry run of adding a harness beside installed ones)', () => {
+  it('a plan that ran is allowed', () => {
+    expect(harnessAdditionVerdict(null)).toBe('allowed');
+  });
+
+  it.each([
+    'harness copilot shares AGENTS.md with installed kiro; they cannot coexist in one project',
+    'harness kiro-ide shares directory .kiro with installed kiro; they cannot coexist in one project',
+  ])('"cannot coexist" is refused: %s', (line) => {
+    expect(harnessAdditionVerdict(`error: ${line}\nfix: aidlc config --harness <name>`)).toBe('refused');
+  });
+
+  it.each([
+    'harness copilot shares AGENTS.md with installed kiro-ide, whose install predates shared onboarding; run ' +
+      'aidlc config --harness kiro-ide first - if it still refuses afterwards, its AGENTS.md is exclusive and ' +
+      'they cannot coexist in one project',
+    'shared block is owned by kiro from a different release; refresh copilot from the same release as kiro, ' +
+      'or refresh kiro from this release first',
+  ])('"refresh the installed harness first" is allowed (setup refreshes before adding): %s', (line) => {
+    expect(harnessAdditionVerdict(line)).toBe('allowed');
+  });
+
+  it('any other failure is unknown', () => {
+    expect(harnessAdditionVerdict('aidlc: command not found')).toBe('unknown');
+    expect(harnessAdditionVerdict('')).toBe('unknown');
+  });
+});
 
 describe('buildNativeInstallCommand', () => {
   const url = 'https://github.com/awslabs/aidlc-workflows/releases/latest/download/install.ps1';

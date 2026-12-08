@@ -42,7 +42,16 @@ vi.mock('child_process', async (importOriginal) => ({
 }));
 
 import type * as vscodeTypes from 'vscode';
-import { detectInstall, detectInstalls, detectWorkspaceInstall, installMatchesHost, resolveEngineDir } from './harnessLayout';
+import {
+  detectInstall,
+  detectInstalls,
+  detectWorkspaceInstall,
+  engineDirIsFree,
+  harnessesForFreeEngineDirs,
+  installMatchesHost,
+  resolveEngineDir,
+} from './harnessLayout';
+import { harnessAdditionVerdict } from './installCommands';
 import { readRepoAidlcVersion } from './repoVersionReader';
 import { AidlcCli } from './aidlcCli';
 import { GraphDataCollector } from './graphDataCollector';
@@ -189,6 +198,32 @@ describe('installMatchesHost', () => {
   });
 });
 
+describe('harnessesForFreeEngineDirs', () => {
+  const all: AidlcHarness[] = ['kiro-ide', 'kiro', 'copilot'];
+
+  it('offers one harness per engine dir, the first supported one using it', () => {
+    expect(harnessesForFreeEngineDirs(all, [])).toEqual(['kiro-ide', 'copilot']);
+  });
+
+  it('prefers the given harness for its own dir', () => {
+    expect(harnessesForFreeEngineDirs(all, [], 'kiro')).toEqual(['kiro', 'copilot']);
+  });
+
+  it('never offers a harness for a taken dir (config would switch that install in place)', () => {
+    expect(harnessesForFreeEngineDirs(all, [{ engineDir: '.kiro' }])).toEqual(['copilot']);
+    expect(harnessesForFreeEngineDirs(all, [{ engineDir: '.kiro' }, { engineDir: '.aidlc' }])).toEqual([]);
+  });
+
+  it('offers only harnesses the variant supports', () => {
+    expect(harnessesForFreeEngineDirs(['kiro-ide', 'kiro'], [{ engineDir: '.kiro' }])).toEqual([]);
+  });
+
+  it('engineDirIsFree tells whether a harness has its dir to itself', () => {
+    expect(engineDirIsFree('kiro-ide', [{ engineDir: '.kiro' }])).toBe(false);
+    expect(engineDirIsFree('copilot', [{ engineDir: '.kiro' }])).toBe(true);
+  });
+});
+
 describe('detectWorkspaceInstall', () => {
   it('is true for a copilot project, whatever the host', async () => {
     const ws = project(['copilot']);
@@ -306,4 +341,30 @@ describe.skipIf(process.env.AIDLC_E2E !== '1')('real `aidlc config` output', () 
     execFileSync('aidlc', ['config', '--yes'], run);
     expect(distribution()).toBe(h);
   }, 120_000);
+
+  // Whichever answer this release gives, Studio must read it: a CLI that sets
+  // the pair up allows it and then lists both installs; one that keeps them
+  // apart refuses it. Never unknown.
+  it.each([['kiro-ide', 'copilot'], ['copilot', 'kiro-ide']] as const)(
+    'reads the dry run of adding %s beside %s',
+    async (second, first) => {
+      const ws = project([], { memory: false });
+      const run = { cwd: ws.fsPath, stdio: 'pipe' as const, shell: process.platform === 'win32', encoding: 'utf-8' as const };
+      execFileSync('aidlc', ['config', '--harness', first, '--yes'], run);
+      let failure: string | null = null;
+      try {
+        execFileSync('aidlc', ['config', '--harness', second, '--dry-run'], run);
+      } catch (e) {
+        const { stdout, stderr } = e as { stdout?: string; stderr?: string };
+        failure = `${stderr ?? ''}\n${stdout ?? ''}`;
+      }
+      const verdict = harnessAdditionVerdict(failure);
+      expect(verdict).not.toBe('unknown');
+      if (verdict === 'allowed') {
+        execFileSync('aidlc', ['config', '--harness', second, '--yes'], run);
+        expect((await detectInstalls(ws)).map((i) => i.harness).sort()).toEqual(['copilot', 'kiro-ide']);
+      }
+    },
+    120_000
+  );
 });

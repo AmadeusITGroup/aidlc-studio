@@ -14,6 +14,11 @@ const configureOptionsSeen: ConfigureOptions[] = [];
 // Messages passed to vscode.window.showWarningMessage, and the button it returns.
 const warnings: string[] = [];
 let warningChoice: string | undefined;
+// Buttons of the last warning shown.
+let warningButtons: string[] = [];
+// The harness multi-select: the items it offered (`*` = ticked) and what the user picks (undefined = cancel).
+const harnessPicks: string[][] = [];
+let harnessesPicked: string[] | undefined;
 
 vi.mock('vscode', () => {
   return {
@@ -26,10 +31,16 @@ vi.mock('vscode', () => {
     },
     window: {
       createOutputChannel: () => makeOutputChannel(),
-      showQuickPick: async () =>
-        quickPickId ? { id: quickPickId, label: quickPickId, detail: '' } : undefined,
+      showQuickPick: async (items: { harness?: string; picked?: boolean }[], options?: { canPickMany?: boolean }) => {
+        if (options?.canPickMany) {
+          harnessPicks.push(items.map((i) => `${i.harness}${i.picked ? '*' : ''}`));
+          return harnessesPicked === undefined ? undefined : items.filter((i) => harnessesPicked!.includes(i.harness!));
+        }
+        return quickPickId ? { id: quickPickId, label: quickPickId, detail: '' } : undefined;
+      },
       showWarningMessage: async (msg: string, ...buttons: string[]) => {
         warnings.push(msg);
+        warningButtons = buttons;
         return warningChoice !== undefined && buttons.includes(warningChoice) ? warningChoice : undefined;
       },
       showInformationMessage: async () => undefined,
@@ -108,10 +119,22 @@ function makeRuleLoader(opts: {
   configureRefuses?: string;
   nativeThrows?: boolean;
   amadeusThrows?: boolean;
+  /** What a dry run of adding each harness beside the installs answers (default: unknown). */
+  probe?: Record<string, 'allowed' | 'refused' | 'unknown'>;
+  /** The harnesses the CLI sets up beside the first one on a new project (default: none). */
+  allowedTogether?: string[];
 } = {}) {
   const installs = opts.installs ?? (opts.install ? [opts.install] : []);
   return {
     workspaceInstall: async () => ({ configured: opts.configured ?? false, install: installs[0] ?? null, installs }),
+    probeHarnessAddition: async (_ws: unknown, harness: string) => {
+      calls.push(`probe ${harness}`);
+      return opts.probe?.[harness] ?? 'unknown';
+    },
+    harnessesAllowedTogether: async (first: string, others: string[]) => {
+      calls.push(`together ${first} ${others.join(',')}`);
+      return others.filter((other) => opts.allowedTogether?.includes(other));
+    },
     setVariant: () => { calls.push('setVariant'); },
     get variant() {
       return { doctorMode: 'native' };
@@ -151,6 +174,9 @@ beforeEach(() => {
   quickPickId = undefined;
   doctorPassed = true;
   accessResult = { accessible: true };
+  warningButtons = [];
+  harnessPicks.length = 0;
+  harnessesPicked = undefined;
 });
 
 afterEach(() => {
@@ -389,5 +415,165 @@ describe('SetupCommand — existing install', () => {
     await cmd.execute();
     expect(warnings.some((w) => w.includes('does not match'))).toBe(false);
     expect(calls).toContain('configureWorkspaceForVariant');
+  });
+});
+
+// The mocked host is VS Code, whose harness is copilot.
+describe('SetupCommand — several harnesses, as the installed CLI allows', () => {
+  const kiroIde: Install = { engineDir: '.kiro', harness: 'kiro-ide', productName: 'Kiro IDE' };
+  const copilot: Install = { engineDir: '.aidlc', harness: 'copilot', productName: 'GitHub Copilot' };
+
+  describe('a new project', () => {
+    it("offers every harness the CLI sets up together, this editor's ticked, and sets up the picked ones", async () => {
+      cliPresent = true;
+      detectedVariantId = 'aws';
+      harnessesPicked = ['copilot', 'kiro-ide'];
+      const cmd = new SetupCommand(makeRuleLoader({ allowedTogether: ['kiro-ide'] }), makeOutputChannel(), async () => undefined);
+      await cmd.execute();
+      expect(calls).toContain('together copilot kiro-ide');
+      expect(harnessPicks).toEqual([['copilot*', 'kiro-ide']]);
+      expect(configureOptionsSeen).toEqual([{ harnesses: ['copilot', 'kiro-ide'] }]);
+    });
+
+    it('keeps the one-harness setup, with no question, when the CLI keeps harnesses apart', async () => {
+      cliPresent = true;
+      detectedVariantId = 'aws';
+      const cmd = new SetupCommand(makeRuleLoader({ allowedTogether: [] }), makeOutputChannel(), async () => undefined);
+      await cmd.execute();
+      expect(harnessPicks).toEqual([]);
+      expect(configureOptionsSeen).toEqual([{}]);
+    });
+
+    it('sets nothing up when the harness question is cancelled', async () => {
+      cliPresent = true;
+      detectedVariantId = 'aws';
+      harnessesPicked = undefined;
+      const cmd = new SetupCommand(makeRuleLoader({ allowedTogether: ['kiro-ide'] }), makeOutputChannel(), async () => undefined);
+      await cmd.execute();
+      expect(harnessPicks).toHaveLength(1);
+      expect(calls).not.toContain('configureWorkspaceForVariant');
+    });
+
+    it('asks nothing without a CLI: the bootstrap path sets up one harness', async () => {
+      cliPresent = false;
+      quickPickId = 'aws';
+      const cmd = new SetupCommand(makeRuleLoader({ allowedTogether: ['kiro-ide'] }), makeOutputChannel(), async () => undefined);
+      await cmd.execute();
+      expect(calls.some((c) => c.startsWith('together'))).toBe(false);
+      expect(harnessPicks).toEqual([]);
+      expect(calls).toContain('installViaNativeInstaller');
+    });
+  });
+
+  describe("an installed project without this editor's harness", () => {
+    it("the CLI refuses it beside them: warns, offers no add or reinstall, and changes nothing", async () => {
+      cliPresent = true;
+      detectedVariantId = 'aws';
+      warningChoice = 'Close';
+      const cmd = new SetupCommand(
+        makeRuleLoader({ configured: true, install: kiroIde, probe: { copilot: 'refused' } }),
+        makeOutputChannel(),
+        async () => undefined
+      );
+      await cmd.execute();
+      expect(calls).toContain('probe copilot');
+      expect(warnings).toEqual([
+        "This workspace is already set up for Kiro IDE. This AI-DLC version can't install this editor's harness " +
+        'alongside it, so the workspace stays as it is.',
+      ]);
+      expect(warningButtons).toEqual(['Run Doctor', 'Close']);
+      expect(calls).not.toContain('configureWorkspaceForVariant');
+    });
+
+    it('Run Doctor from that warning only runs doctor', async () => {
+      cliPresent = true;
+      detectedVariantId = 'aws';
+      warningChoice = 'Run Doctor';
+      const cmd = new SetupCommand(
+        makeRuleLoader({ configured: true, install: kiroIde, probe: { copilot: 'refused' } }),
+        makeOutputChannel(),
+        async () => undefined
+      );
+      await cmd.execute();
+      expect(logLines).toContain('--- AI-DLC doctor ---');
+      expect(calls).not.toContain('configureWorkspaceForVariant');
+    });
+
+    it("a partly set-up project is completed with its own harness only, when the user continues", async () => {
+      cliPresent = true;
+      detectedVariantId = 'aws';
+      warningChoice = 'Continue';
+      const cmd = new SetupCommand(
+        makeRuleLoader({ configured: false, install: kiroIde, probe: { copilot: 'refused' } }),
+        makeOutputChannel(),
+        async () => undefined
+      );
+      await cmd.execute();
+      expect(warnings[0]).toContain('so Setup completes the Kiro IDE install only.');
+      expect(warningButtons).toEqual(['Continue', 'Cancel']);
+      expect(configureOptionsSeen).toEqual([{}]);
+    });
+
+    it("the CLI allows it: offers to add this editor's harness, as before", async () => {
+      cliPresent = true;
+      detectedVariantId = 'aws';
+      warningChoice = "Add this editor's harness";
+      const cmd = new SetupCommand(
+        makeRuleLoader({ configured: true, install: kiroIde, probe: { copilot: 'allowed' } }),
+        makeOutputChannel(),
+        async () => undefined
+      );
+      await cmd.execute();
+      expect(warnings[0]).toContain('for Kiro IDE, which does not match this editor.');
+      expect(configureOptionsSeen).toEqual([{ addHostHarness: true }]);
+    });
+  });
+
+  it("an installed project of this editor's harness: offers to add another the CLI allows beside it", async () => {
+    cliPresent = true;
+    detectedVariantId = 'aws';
+    warningChoice = 'Add Kiro IDE';
+    const cmd = new SetupCommand(
+      makeRuleLoader({ configured: true, install: copilot, probe: { 'kiro-ide': 'allowed' } }),
+      makeOutputChannel(),
+      async () => undefined
+    );
+    await cmd.execute();
+    expect(warningButtons).toEqual(['Add Kiro IDE', 'Reinstall (overwrite)', 'Run Doctor Only', 'Cancel']);
+    expect(configureOptionsSeen).toEqual([{ harnesses: ['kiro-ide'] }]);
+  });
+
+  it('offers no add button when the CLI refuses the other harness', async () => {
+    cliPresent = true;
+    detectedVariantId = 'aws';
+    const cmd = new SetupCommand(
+      makeRuleLoader({ configured: true, install: copilot, probe: { 'kiro-ide': 'refused' } }),
+      makeOutputChannel(),
+      async () => undefined
+    );
+    await cmd.execute();
+    expect(warningButtons).toEqual(['Reinstall (overwrite)', 'Run Doctor Only', 'Cancel']);
+  });
+});
+
+describe("SetupCommand — this editor's engine dir holds another harness", () => {
+  // opencode shares .aidlc with copilot (the mocked host's harness).
+  it('warns without a dry run: config would switch that harness in place, not add one', async () => {
+    cliPresent = true;
+    detectedVariantId = 'aws';
+    warningChoice = 'Close';
+    const cmd = new SetupCommand(
+      makeRuleLoader({
+        configured: true,
+        install: { engineDir: '.aidlc', harness: 'opencode', productName: 'opencode' },
+        probe: { copilot: 'allowed' },
+      }),
+      makeOutputChannel(),
+      async () => undefined
+    );
+    await cmd.execute();
+    expect(calls).not.toContain('probe copilot');
+    expect(warnings[0]).toContain("can't install this editor's harness alongside it");
+    expect(calls).not.toContain('configureWorkspaceForVariant');
   });
 });

@@ -64,6 +64,33 @@ export function installMatchesHost(install: InstalledHarness, host: AidlcHarness
   return install.harness !== null ? install.harness === host : install.engineDir === HARNESS_ENGINE_DIRS[host];
 }
 
+/**
+ * The harnesses that could be set up beside `installs`, one per engine dir
+ * none of them holds: `preferred` for its own dir, else the first of
+ * `supported` using that dir. A harness is never offered for a taken dir,
+ * where `aidlc config` would switch the installed harness in place instead
+ * of adding one (e.g. Kiro IDE over Kiro CLI V2, both in `.kiro`).
+ */
+export function harnessesForFreeEngineDirs(
+  supported: readonly AidlcHarness[],
+  installs: readonly Pick<InstalledHarness, 'engineDir'>[],
+  preferred?: AidlcHarness
+): AidlcHarness[] {
+  const taken = new Set(installs.map((install) => install.engineDir));
+  const picked = new Map<string, AidlcHarness>();
+  const ordered = preferred && supported.includes(preferred) ? [preferred, ...supported] : supported;
+  for (const harness of ordered) {
+    const dir = HARNESS_ENGINE_DIRS[harness];
+    if (!taken.has(dir) && !picked.has(dir)) { picked.set(dir, harness); }
+  }
+  return [...picked.values()];
+}
+
+/** Whether `harness`'s engine dir is free in this project (see harnessesForFreeEngineDirs). */
+export function engineDirIsFree(harness: AidlcHarness, installs: readonly Pick<InstalledHarness, 'engineDir'>[]): boolean {
+  return !installs.some((install) => install.engineDir === HARNESS_ENGINE_DIRS[harness]);
+}
+
 function uriOf(workspaceUri: vscode.Uri, relPath: string): vscode.Uri {
   return vscode.Uri.joinPath(workspaceUri, ...relPath.split('/'));
 }
