@@ -44,9 +44,11 @@ let bun: boolean;
 let git: boolean;
 let cliAbsent: boolean;
 
+let installMethod: string;
 function makeProvider(): SystemProvider {
   const ruleLoader = {
     workspaceInstall: async () => ({ configured, install: null, installs: [] }),
+    get variant() { return { installMethod }; },
   };
   const versionInfo = () => (cliAbsent
     ? { currentVersion: null, latestVersion: 'unknown', updateAvailable: false, variantDisplayId: 'aws', cliAbsent: true }
@@ -91,6 +93,7 @@ beforeEach(() => {
   bun = true;
   git = true;
   cliAbsent = false;
+  installMethod = 'amadeus-cli'; // a variant that runs on bun
   contexts.clear();
 });
 
@@ -147,6 +150,32 @@ describe('SystemProvider sections', () => {
   it('everything present: setup is done', async () => {
     await loaded();
     expect(contexts.get('amadeus-aidlc.setupDone')).toBe(true);
+  });
+
+  it('a native install (AWS) without bun: bun is not needed, nothing is missing', async () => {
+    installMethod = 'native-installer';
+    bun = false;
+    const provider = await loaded();
+    const machine = await child(provider, undefined, 'Machine');
+    expect(machine.description).toBe('Git, bun, aidlc CLI');
+    expect(await labels(provider, machine)).toEqual(['Git', 'bun', 'Installed CLI', 'Machine Health']);
+    const bunRow = await child(provider, machine, 'bun');
+    expect(bunRow.description).toBe('Not needed');
+    expect(bunRow.contextValue).toBe('system-bun-not-needed');
+    expect((await child(provider, machine, 'Machine Health')).description).toBe('Prerequisites met — click to check');
+    expect(contexts.get('amadeus-aidlc.setupDone')).toBe(true);
+  });
+
+  it('a native install (AWS) without bun or the CLI: Set Up My Machine installs the CLI only', async () => {
+    installMethod = 'native-installer';
+    bun = false;
+    cliAbsent = true;
+    const provider = await loaded();
+    const machine = await child(provider, undefined, 'Machine');
+    expect(machine.description).toBe('Missing: aidlc CLI');
+    const setUp = await child(provider, machine, 'Set Up My Machine');
+    expect(setUp.description).toBe('Install the aidlc CLI');
+    expect(setUp.command?.command).toBe('amadeus-aidlc.installCli');
   });
 
   it('doctor checks without a section all show under Workspace Health', async () => {

@@ -11,6 +11,7 @@ import {
   getVariant,
   HARNESS_LABELS,
   resolveHarness,
+  variantNeedsBun,
 } from '../services/variants';
 import {
   amadeusInstallNextSteps,
@@ -71,10 +72,11 @@ export class SetupCommand {
       const presence = await detectCliPresence();
       const cliVariant = presence.present ? getVariant(presence.variantId ?? 'aws') : null;
 
-      // A set-up workspace on a machine missing bun or the CLI: set the
-      // machine up only, never offer to reinstall the workspace.
+      // A set-up workspace on a machine missing bun (when the variant needs
+      // it) or the CLI: set the machine up only, never offer to reinstall the
+      // workspace.
       if (isConfigured) {
-        const missing = await this.missingMachinePrerequisites(presence.present);
+        const missing = await this.missingMachinePrerequisites(cliVariant ?? this.ruleLoader.variant, presence.present);
         if (missing.length > 0) {
           this.outputChannel.appendLine(
             `AIDLC is already set up in this workspace; this machine is missing ${missing.join(' and ')}. ` +
@@ -216,8 +218,10 @@ export class SetupCommand {
    * section), without setting a workspace up. Offers Set Up Workspace after.
    */
   async installCli(): Promise<void> {
-    if ((await detectCliPresence()).present) {
-      if (!(await new BunInstaller(this.outputChannel).check()).installed) {
+    const presence = await detectCliPresence();
+    if (presence.present) {
+      const cliVariant = presence.variantId ? getVariant(presence.variantId) : this.ruleLoader.variant;
+      if ((await this.missingMachinePrerequisites(cliVariant, true)).length > 0) {
         await this.installBunOnly();
         return;
       }
@@ -250,13 +254,10 @@ export class SetupCommand {
         }
         installed = await this.waitForInstalledCli(terminal);
       } else if (variant.installMethod === 'native-installer') {
+        // The native installer and the install it makes need no bun.
         await vscode.window.withProgress(
           { location: vscode.ProgressLocation.Notification, title: `Installing the ${variant.label} CLI`, cancellable: false },
           async (progress) => {
-            progress.report({ message: 'Checking bun...' });
-            if (!(await this.ensureBun())) {
-              throw new Error('bun is required for AIDLC. Install manually: https://bun.sh/docs/installation');
-            }
             progress.report({ message: 'Running the official installer...' });
             const cwd = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? os.homedir();
             await this.ruleLoader.runNativeInstaller(cwd);
@@ -287,10 +288,13 @@ export class SetupCommand {
     }
   }
 
-  /** What this machine lacks to run the workspace's AIDLC: bun, and the CLI when the variant has one. */
-  private async missingMachinePrerequisites(cliPresent: boolean): Promise<string[]> {
+  /**
+   * What this machine lacks to run the workspace's AIDLC: bun when the
+   * variant needs it (variantNeedsBun), and the CLI when the variant has one.
+   */
+  private async missingMachinePrerequisites(variant: AidlcVariant, cliPresent: boolean): Promise<string[]> {
     const missing: string[] = [];
-    if (!(await new BunInstaller(this.outputChannel).check()).installed) {
+    if (variantNeedsBun(variant) && !(await new BunInstaller(this.outputChannel).check()).installed) {
       missing.push('bun');
     }
     if (!cliPresent && this.ruleLoader.variant.installMethod !== 'git-clone-copy') {
@@ -299,7 +303,7 @@ export class SetupCommand {
     return missing;
   }
 
-  /** Install the CLI (which brings bun) when it is missing, else bun only. */
+  /** Install the CLI when it is missing (an installer that needs bun brings it), else bun only. */
   private async setUpMachine(cliMissing: boolean): Promise<void> {
     if (cliMissing) {
       await this.installCli();
@@ -676,15 +680,18 @@ export class SetupCommand {
           return;
         }
 
-        // Step 2: Prerequisite — ensure bun (the only setup prerequisite).
-        progress.report({ message: 'Step 2/3: Checking bun...', increment: 10 });
-        const bunReady = await this.ensureBun();
-        if (!bunReady) {
-          throw new Error(
-            'bun is required for AIDLC. Install manually: https://bun.sh/docs/installation'
-          );
+        // Step 2: Prerequisite — ensure bun, for a variant that runs on it.
+        // The AWS native installer and its install need no bun.
+        if (variantNeedsBun(variant)) {
+          progress.report({ message: 'Step 2/3: Checking bun...', increment: 10 });
+          const bunReady = await this.ensureBun();
+          if (!bunReady) {
+            throw new Error(
+              'bun is required for AIDLC. Install manually: https://bun.sh/docs/installation'
+            );
+          }
+          if (token.isCancellationRequested) { return; }
         }
-        if (token.isCancellationRequested) { return; }
 
         // Step 3: Bootstrap the CLI, then configure. CLI-first: AWS one-liner /
         // Amadeus machine installer both install the `aidlc` CLI and then run

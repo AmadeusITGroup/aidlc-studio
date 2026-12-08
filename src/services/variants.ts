@@ -157,6 +157,16 @@ export const AIDLC_VARIANTS: AidlcVariant[] = [
 export const DEFAULT_VARIANT_ID = 'aws';
 
 /**
+ * Whether a variant needs bun on the machine. A native install (AWS) runs its
+ * hooks and commands through the `aidlc` binary and never calls bun, so
+ * neither its installer nor its project needs it. The other install methods
+ * run bun tools (the Amadeus machine installer installs bun itself).
+ */
+export function variantNeedsBun(variant: Pick<AidlcVariant, 'installMethod'>): boolean {
+  return variant.installMethod !== 'native-installer';
+}
+
+/**
  * Get a variant by id, applying a custom rulesSource URL override if set.
  * A custom URL forces the git-clone-copy method.
  */

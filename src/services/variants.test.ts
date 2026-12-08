@@ -6,6 +6,7 @@ import {
   getDefaultVariant,
   getVariant,
   resolveHarness,
+  variantNeedsBun,
 } from './variants';
 
 // Mutable store for the mocked rulesSource setting.
@@ -57,6 +58,15 @@ describe('variants catalog', () => {
     // variants, so there is no longer an Artifactory feed field on the variant.
     expect((amadeus as unknown as { artifactory?: unknown }).artifactory).toBeUndefined();
     expect(amadeus?.repoUrl).toMatch(/^https?:\/\//);
+  });
+});
+
+describe('variantNeedsBun', () => {
+  it('a native install (AWS) needs no bun; the other install methods do', () => {
+    expect(variantNeedsBun(getVariant('aws'))).toBe(false);
+    expect(variantNeedsBun(getVariant('amadeus'))).toBe(true);
+    rulesSource = 'https://example.com/my/aidlc-fork';
+    expect(variantNeedsBun(getVariant('aws'))).toBe(true); // custom fork: bun tools
   });
 });
 

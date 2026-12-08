@@ -274,9 +274,10 @@ describe('SetupCommand — CLI-first branching', () => {
     expect(logLines.some((l) => l.includes('[AIDLC fallback]'))).toBe(false);
   });
 
-  it('CLI ABSENT: shows the picker and bootstraps the chosen variant CLI', async () => {
+  it('CLI ABSENT: shows the picker and bootstraps the chosen variant CLI, without bun for AWS', async () => {
     cliPresent = false;
     quickPickId = 'aws';
+    bunState.installed = false;
     const loader = makeRuleLoader();
     const cmd = new SetupCommand(loader, makeOutputChannel(), async () => undefined);
 
@@ -285,6 +286,8 @@ describe('SetupCommand — CLI-first branching', () => {
     // Bootstrap the AWS CLI; never the CLI-present config path.
     expect(calls).toContain('installViaNativeInstaller');
     expect(calls).not.toContain('configureWorkspaceForVariant');
+    // The native installer needs no bun.
+    expect(bunState.installs).toBe(0);
   });
 
   it('CLI ABSENT + Amadeus: launches the official installer terminal; no bun, no config, no clone', async () => {
@@ -687,6 +690,22 @@ describe('SetupCommand — set-up workspace, machine missing prerequisites', () 
     expect(calls).not.toContain('configureWorkspaceForVariant');
   });
 
+  it('AWS CLI present, bun missing: bun is not needed, so the reinstall choices show', async () => {
+    cliPresent = true;
+    detectedVariantId = 'aws';
+    bunState.installed = false;
+    const cmd = new SetupCommand(
+      makeRuleLoader({ configured: true, install: copilot }),
+      makeOutputChannel(),
+      async () => undefined
+    );
+
+    await cmd.execute();
+
+    expect(bunState.installs).toBe(0);
+    expect(warningButtons).toContain('Reinstall (overwrite)');
+  });
+
   it('nothing missing: still offers the reinstall choices', async () => {
     cliPresent = true;
     detectedVariantId = 'aws';
@@ -715,6 +734,18 @@ describe('SetupCommand — installCli (Machine section)', () => {
     expect(calls).not.toContain('launchAmadeusInstaller');
   });
 
+  it('AWS CLI installed, bun missing: installs nothing, as AWS needs no bun', async () => {
+    cliPresent = true;
+    detectedVariantId = 'aws';
+    bunState.installed = false;
+    const cmd = new SetupCommand(makeRuleLoader(), makeOutputChannel(), async () => undefined);
+
+    await cmd.installCli();
+
+    expect(bunState.installs).toBe(0);
+    expect(infos.some((m) => m.includes('already installed'))).toBe(true);
+  });
+
   it('CLI already installed: launches no installer, offers an update check', async () => {
     cliPresent = true;
     detectedVariantId = 'amadeus';
@@ -741,13 +772,15 @@ describe('SetupCommand — installCli (Machine section)', () => {
     expect(executedCommands).toEqual(['amadeus-aidlc.setup']);
   });
 
-  it('AWS: runs the native installer without configuring the workspace', async () => {
+  it('AWS: runs the native installer without bun or configuring the workspace', async () => {
     cliPresent = false;
     quickPickId = 'aws';
+    bunState.installed = false;
     const cmd = new SetupCommand(makeRuleLoader(), makeOutputChannel(), async () => undefined);
 
     await cmd.installCli();
 
+    expect(bunState.installs).toBe(0);
     expect(calls).toContain('runNativeInstaller');
     expect(calls).not.toContain('installViaNativeInstaller');
     expect(calls).not.toContain('configureWorkspaceForVariant');

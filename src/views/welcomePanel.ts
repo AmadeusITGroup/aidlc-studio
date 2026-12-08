@@ -203,7 +203,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
     <div class="feature">
       <span class="feature-icon">&#9889;</span>
       <h4>One-Click Setup</h4>
-      <p>Installs framework, bun, and verifies with doctor. Zero manual steps.</p>
+      <p>Installs the framework (and bun when needed), and verifies with doctor. Zero manual steps.</p>
     </div>
     <div class="feature">
       <span class="feature-icon">&#128202;</span>

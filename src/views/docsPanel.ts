@@ -122,7 +122,7 @@ export class DocsPanel {
   <h3>1. Initial Setup</h3>
   <p>Look at the <strong>System</strong> panel in the sidebar. If Setup in its Workspace section shows "Not set up", click it. The extension will:</p>
   <ol>
-    <li>Install <code>bun</code> (JavaScript runtime for AIDLC hooks) if missing</li>
+    <li>Install <code>bun</code> (JavaScript runtime for AIDLC hooks) if missing, for AI-DLC versions that run on it (the AWS native install does not)</li>
     <li>Install the AI-DLC framework for your chosen variant</li>
     <li>Copy the framework into your workspace (<code>aidlc/</code> plus <code>.kiro/</code> for Kiro, or <code>.github/</code> and <code>.aidlc/</code> for GitHub Copilot)</li>
     <li>Run <code>/aidlc --doctor</code> to verify everything works</li>
@@ -167,7 +167,7 @@ export class DocsPanel {
   <div class="card-grid">
     <div class="card">
       <div class="card-title">System</div>
-      <div class="card-desc">A Machine section (Git, bun, the aidlc CLI, Machine Health) and a Workspace section (Setup, AIDLC Framework version, Workspace Health), then the analytics dashboard and this documentation. Git, bun and the CLI show status only; while bun or the CLI is missing, Machine Health becomes Set Up My Machine.</div>
+      <div class="card-desc">A Machine section (Git, bun, the aidlc CLI, Machine Health) and a Workspace section (Setup, AIDLC Framework version, Workspace Health), then the analytics dashboard and this documentation. Git, bun and the CLI show status only; while the CLI, or bun for an AI-DLC version that needs it, is missing, Machine Health becomes Set Up My Machine.</div>
     </div>
     <div class="card">
       <div class="card-title">Workflow Progress</div>
@@ -212,7 +212,7 @@ export class DocsPanel {
   <table>
     <tr><th>Command</th><th>What it does</th></tr>
     <tr><td><code>Set Up AIDLC Workspace</code></td><td>One-click workspace setup (installs the aidlc CLI first if missing)</td></tr>
-    <tr><td><code>Set Up My Machine</code></td><td>Install bun and the aidlc CLI on this machine only</td></tr>
+    <tr><td><code>Set Up My Machine</code></td><td>Install the aidlc CLI and, when the AI-DLC version needs it, bun, on this machine only</td></tr>
     <tr><td><code>/aidlc --doctor</code></td><td>Run health check</td></tr>
     <tr><td><code>/aidlc --doctor --export</code></td><td>Export diagnostic report</td></tr>
     <tr><td><code>Check for Updates</code></td><td>Check if newer version is available</td></tr>

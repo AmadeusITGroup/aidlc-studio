@@ -4,6 +4,7 @@ import { RuleLoader } from '../services/ruleLoader';
 import { BunInstaller } from '../services/bunInstaller';
 import { GitInstaller } from '../services/gitInstaller';
 import { readRepoAidlcVersion } from '../services/repoVersionReader';
+import { variantNeedsBun } from '../services/variants';
 import { harnessDisplayName, InstalledHarness, installsDisplayName } from '../services/harnessLayout';
 import { DoctorCheck, DoctorResult } from '../services/doctorParser';
 import {
@@ -21,8 +22,9 @@ type HealthScope = 'machine' | 'workspace';
  *   - Workspace: Setup (harnesses), the AIDLC Framework version, and Workspace Health
  * Every row is click-to-act:
  *   - Setup not done → click sets the workspace up
- *   - Git, bun and Installed CLI are status only (not clickable); missing
- *     bun or CLI turns Machine Health into "Set Up My Machine", which installs
+ *   - Git, bun and Installed CLI are status only (not clickable); a missing
+ *     CLI, or bun when the variant needs it (an AWS native install does
+ *     not), turns Machine Health into "Set Up My Machine", which installs
  *     them; a missing Git row has an inline install button
  *   - Health → click runs /aidlc --doctor; after a doctor run it shows the
  *              result and expands to the checks needing attention
@@ -120,9 +122,9 @@ export class SystemProvider implements vscode.TreeDataProvider<SystemItem> {
     this.refresh();
   }
 
-  /** Setup is "done" only when the workspace is set up and the machine has bun and the CLI. */
+  /** Setup is "done" only when the workspace is set up and the machine has the CLI and, when needed, bun. */
   private async updateSetupContext(): Promise<void> {
-    const setupDone = this.setupConfigured && this.bunInstalled && !this.cliMissing;
+    const setupDone = this.setupConfigured && !this.bunMissing && !this.cliMissing;
     await vscode.commands.executeCommand('setContext', 'amadeus-aidlc.setupDone', setupDone);
     await vscode.commands.executeCommand('setContext', 'amadeus-aidlc.workspaceConfigured', this.setupConfigured);
   }
@@ -130,6 +132,16 @@ export class SystemProvider implements vscode.TreeDataProvider<SystemItem> {
   /** No `aidlc` CLI on this machine, for a variant that needs one (a custom fork runs without). */
   private get cliMissing(): boolean {
     return !!this.versionInfo?.cliAbsent && this.ruleLoader.variant?.installMethod !== 'git-clone-copy';
+  }
+
+  /** Whether the variant needs bun: an AWS native install runs everything through the `aidlc` binary. */
+  private get bunNeeded(): boolean {
+    return variantNeedsBun(this.ruleLoader.variant);
+  }
+
+  /** No bun on this machine, for a variant that needs it. */
+  private get bunMissing(): boolean {
+    return this.bunInstalled === false && this.bunNeeded;
   }
 
   getTreeItem(element: SystemItem): vscode.TreeItem {
@@ -166,7 +178,7 @@ export class SystemProvider implements vscode.TreeDataProvider<SystemItem> {
   private buildMachineSection(): SystemItem {
     const missing = [
       this.gitInstalled === false ? 'Git' : null,
-      this.bunInstalled === false ? 'bun' : null,
+      this.bunMissing ? 'bun' : null,
       this.cliMissing ? 'aidlc CLI' : null,
     ].filter((m): m is string => m !== null);
     const item = new SystemItem(
@@ -178,7 +190,7 @@ export class SystemProvider implements vscode.TreeDataProvider<SystemItem> {
     item.id = 'system-section-machine';
     item.collapsibleState = vscode.TreeItemCollapsibleState.Expanded;
     item.tooltip = new vscode.MarkdownString(
-      '**Machine**\n\nWhat AI-DLC needs on this machine, shared by every workspace: Git, bun and the `aidlc` CLI.'
+      '**Machine**\n\nWhat AI-DLC needs on this machine, shared by every workspace: Git, the `aidlc` CLI and, for AI-DLC versions that run on it, bun.'
     );
     return item;
   }
@@ -287,7 +299,23 @@ export class SystemProvider implements vscode.TreeDataProvider<SystemItem> {
         'system-bun-ok'
       );
       item.tooltip = new vscode.MarkdownString(
-        `**bun v${this.bunVersion ?? 'unknown'}**\n\nRequired runtime for AIDLC hooks and tools. Installed and on PATH.`
+        `**bun v${this.bunVersion ?? 'unknown'}**\n\n` +
+        (this.bunNeeded
+          ? 'Required runtime for AIDLC hooks and tools. Installed and on PATH.'
+          : 'Installed and on PATH. This AI-DLC version runs its hooks and tools through the `aidlc` CLI and does not need it.')
+      );
+      return item;
+    }
+
+    if (!this.bunNeeded) {
+      const item = new SystemItem(
+        'bun',
+        'Not needed',
+        new vscode.ThemeIcon('circle-slash', new vscode.ThemeColor('descriptionForeground')),
+        'system-bun-not-needed'
+      );
+      item.tooltip = new vscode.MarkdownString(
+        '**bun is not installed, and not needed.**\n\nThis AI-DLC version runs its hooks and tools through the `aidlc` CLI.'
       );
       return item;
     }
@@ -344,7 +372,7 @@ export class SystemProvider implements vscode.TreeDataProvider<SystemItem> {
   private prerequisiteIssues(scope: HealthScope): string[] {
     const issues: string[] = [];
     if (scope === 'machine') {
-      if (this.bunInstalled === false) { issues.push('bun not installed'); }
+      if (this.bunMissing) { issues.push('bun not installed'); }
       if (this.cliMissing) { issues.push('aidlc CLI not installed'); }
     } else if (this.setupConfigured === false) {
       issues.push('AIDLC not set up in this workspace');
