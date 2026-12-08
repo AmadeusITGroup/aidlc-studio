@@ -17,6 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Update Workspace no longer reports locally edited files when the CLI's plan
+  counts no conflict (`conflict=0`).
 - Projects set up for GitHub Copilot are detected as installed (#19).
 - VS Code Insiders and OSS builds are recognized.
 - Messages say "the AI chat" instead of "Kiro chat".

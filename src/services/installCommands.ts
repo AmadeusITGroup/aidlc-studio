@@ -144,9 +144,13 @@ export function doctorReportsInteractiveOnlyPath(text: string | undefined): bool
   );
 }
 
-/** True when `aidlc config` output/error reports a file conflict. */
+/**
+ * True when `aidlc config` output/error reports a file conflict. Its plan
+ * summary always ends with a count (`... remove=0 conflict=0`): a zero count
+ * is no conflict.
+ */
 export function reportsConfigConflict(text: string | undefined): boolean {
-  return /conflict/i.test(text ?? '');
+  return /conflict/i.test((text ?? '').replace(/\bconflict=0\b/gi, ''));
 }
 
 /**

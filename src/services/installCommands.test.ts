@@ -192,6 +192,12 @@ describe('doctor / config output classifiers', () => {
   it('detects conflict reports', () => {
     expect(reportsConfigConflict('2 conflicts: .kiro/x edited locally')).toBe(true);
     expect(reportsConfigConflict('nothing to change')).toBe(false);
+    // The plan summary `aidlc config --dry-run` prints: a zero count is no conflict.
+    const plan = (n: number) =>
+      `config plan for /tmp/p: create=463 update=0 merge=1 preserve=10 remove=0 conflict=${n}`;
+    expect(reportsConfigConflict(plan(0))).toBe(false);
+    expect(reportsConfigConflict(plan(1))).toBe(true);
+    expect(reportsConfigConflict(plan(10))).toBe(true);
     expect(reportsConfigConflict(undefined)).toBe(false);
   });
 
