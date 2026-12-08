@@ -78,10 +78,7 @@ export class SystemProvider implements vscode.TreeDataProvider<SystemItem> {
     this.gitInstalled = gitCheck.installed;
     this.gitVersion = gitCheck.version ?? null;
 
-    // Setup is "done" only when the framework and bun are present
-    const setupDone = this.setupConfigured && this.bunInstalled;
-    await vscode.commands.executeCommand('setContext', 'amadeus-aidlc.setupDone', setupDone);
-    await vscode.commands.executeCommand('setContext', 'amadeus-aidlc.workspaceConfigured', this.setupConfigured);
+    await this.updateSetupContext();
 
     // Render the fast results right away.
     this.refresh();
@@ -117,7 +114,20 @@ export class SystemProvider implements vscode.TreeDataProvider<SystemItem> {
     const workspaceUri = vscode.workspace.workspaceFolders?.[0]?.uri;
     this.repoVersion = workspaceUri ? await readRepoAidlcVersion(workspaceUri, this.install?.engineDir) : null;
 
+    await this.updateSetupContext();
     this.refresh();
+  }
+
+  /** Setup is "done" only when the workspace is set up and the machine has bun and the CLI. */
+  private async updateSetupContext(): Promise<void> {
+    const setupDone = this.setupConfigured && this.bunInstalled && !this.cliMissing;
+    await vscode.commands.executeCommand('setContext', 'amadeus-aidlc.setupDone', setupDone);
+    await vscode.commands.executeCommand('setContext', 'amadeus-aidlc.workspaceConfigured', this.setupConfigured);
+  }
+
+  /** No `aidlc` CLI on this machine, for a variant that needs one (a custom fork runs without). */
+  private get cliMissing(): boolean {
+    return !!this.versionInfo?.cliAbsent && this.ruleLoader.variant?.installMethod !== 'git-clone-copy';
   }
 
   getTreeItem(element: SystemItem): vscode.TreeItem {
@@ -155,13 +165,13 @@ export class SystemProvider implements vscode.TreeDataProvider<SystemItem> {
     const missing = [
       this.gitInstalled === false ? 'Git' : null,
       this.bunInstalled === false ? 'bun' : null,
-      this.versionInfo?.cliAbsent ? 'aidlc CLI' : null,
+      this.cliMissing ? 'aidlc CLI' : null,
     ].filter((m): m is string => m !== null);
     const item = new SystemItem(
       'Machine',
       missing.length > 0 ? `Missing: ${missing.join(', ')}` : 'Git, bun, aidlc CLI',
       new vscode.ThemeIcon('device-desktop'),
-      this.versionInfo?.cliAbsent ? 'system-section-machine-cli-missing' : 'system-section-machine'
+      this.cliMissing ? 'system-section-machine-cli-missing' : 'system-section-machine'
     );
     item.id = 'system-section-machine';
     item.collapsibleState = vscode.TreeItemCollapsibleState.Expanded;
@@ -328,14 +338,14 @@ export class SystemProvider implements vscode.TreeDataProvider<SystemItem> {
 
   /**
    * Prerequisite issues of each scope. Git is purely informational (its own
-   * row) and must not affect Health pass/fail. The CLI counts only while the
-   * workspace is not set up: a custom fork's workspace runs without one.
+   * row) and must not affect Health pass/fail. The CLI counts unless the
+   * variant runs without one (a custom fork).
    */
   private prerequisiteIssues(scope: HealthScope): string[] {
     const issues: string[] = [];
     if (scope === 'machine') {
       if (this.bunInstalled === false) { issues.push('bun not installed'); }
-      if (this.versionInfo?.cliAbsent && this.setupConfigured === false) { issues.push('aidlc CLI not installed'); }
+      if (this.cliMissing) { issues.push('aidlc CLI not installed'); }
     } else if (this.setupConfigured === false) {
       issues.push('AIDLC not set up in this workspace');
     }

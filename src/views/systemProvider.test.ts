@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+const contexts = vi.hoisted(() => new Map<string, unknown>());
+
 vi.mock('vscode', () => {
   class TreeItem {
     description?: string;
@@ -22,7 +24,11 @@ vi.mock('vscode', () => {
     ThemeColor: class { constructor(public id: string) {} },
     TreeItemCollapsibleState: { None: 0, Collapsed: 1, Expanded: 2 },
     EventEmitter: class { event = () => undefined; fire() { /* no-op */ } },
-    commands: { executeCommand: async () => undefined },
+    commands: {
+      executeCommand: async (id: string, key?: string, value?: unknown) => {
+        if (id === 'setContext' && key) { contexts.set(key, value); }
+      },
+    },
     workspace: { workspaceFolders: [{ uri: { fsPath: '/ws' } }] },
   };
 });
@@ -85,6 +91,7 @@ beforeEach(() => {
   bun = true;
   git = true;
   cliAbsent = false;
+  contexts.clear();
 });
 
 describe('SystemProvider sections', () => {
@@ -114,6 +121,22 @@ describe('SystemProvider sections', () => {
     expect(workspace.description).toBe('Not set up');
     const workspaceHealth = await child(provider, workspace, 'Workspace Health');
     expect(await labels(provider, workspaceHealth)).toEqual(['AIDLC not set up in this workspace']);
+  });
+
+  it('a set-up workspace on a machine without the CLI: Machine Health fails and setup is not done', async () => {
+    cliAbsent = true;
+    const provider = await loaded();
+    const machine = await child(provider, undefined, 'Machine');
+    expect(machine.description).toBe('Missing: aidlc CLI');
+    const health = await child(provider, machine, 'Machine Health');
+    expect(await labels(provider, health)).toEqual(['aidlc CLI not installed']);
+    expect(contexts.get('amadeus-aidlc.setupDone')).toBe(false);
+    expect(contexts.get('amadeus-aidlc.workspaceConfigured')).toBe(true);
+  });
+
+  it('everything present: setup is done', async () => {
+    await loaded();
+    expect(contexts.get('amadeus-aidlc.setupDone')).toBe(true);
   });
 
   it('doctor checks without a section all show under Workspace Health', async () => {
