@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 vi.mock('vscode', () => ({}));
 
 import {
+  AIDLC_TOOL_NAMES,
   expandWindowsEnv,
   knownToolBinDirs,
   missingPathEntries,
@@ -13,6 +14,7 @@ import {
   parseShellPathOutput,
   refreshToolPath,
   resolveLoginShellPath,
+  toolFolders,
 } from './toolPath';
 
 /**
@@ -72,6 +74,24 @@ describe('Windows registry PATH', () => {
   });
 });
 
+describe('toolFolders', () => {
+  const files = new Set(['/opt/a/bin/aidlc', '/opt/g/bin/git', '/opt/x/bin/x', 'bin/bun']);
+  const exists = (file: string) => files.has(file);
+
+  it('keeps the absolute folders holding one of the tools, in order', () => {
+    expect(toolFolders(['/opt/x/bin', '/opt/g/bin', '/opt/a/bin', '/missing'], ['aidlc', 'git'], exists))
+      .toEqual(['/opt/g/bin', '/opt/a/bin']);
+  });
+
+  it('never keeps a relative entry, even holding a tool', () => {
+    expect(toolFolders(['bin', '.', ''], ['bun'], exists)).toEqual([]);
+  });
+
+  it('checks the tools AI-DLC runs by default', () => {
+    expect(AIDLC_TOOL_NAMES).toEqual(expect.arrayContaining(['aidlc', 'bun', 'git']));
+  });
+});
+
 describe('parseShellPathOutput', () => {
   it('reads the PATH between the markers, ignoring profile noise', () => {
     const out = 'Welcome!\n__AIDLC_STUDIO_PATH__"/usr/bin:/opt/x"__AIDLC_STUDIO_PATH__\n';
@@ -116,13 +136,24 @@ describe.skipIf(process.platform === 'win32')('refreshToolPath', () => {
     return { calls, context: { environmentVariableCollection: collection } as unknown as import('vscode').ExtensionContext };
   }
 
-  it('appends every PATH entry the installers added to the profile (bun, Python, ...)', async () => {
+  /** A bin folder under `home` holding the given (empty) executables. */
+  function binWith(dir: string, tools: string[]): string {
+    const bin = join(home, dir);
+    mkdirSync(bin, { recursive: true });
+    for (const tool of tools) { writeFileSync(join(bin, tool), ''); }
+    return bin;
+  }
+
+  it('appends the profile folders that hold an AI-DLC tool (bun, Python, ...), and only those', async () => {
     home = mkdtempSync(join(tmpdir(), 'aidlc-home-'));
-    const shell = fakeLoginShell(home, ['/usr/bin', `${home}/.bun/bin`, '/opt/tool/bin']);
+    const bun = binWith('.bun/bin', ['bun']);
+    const python = binWith('opt/python/bin', ['python3']);
+    const unrelated = binWith('opt/other/bin', ['other-tool']);
+    const shell = fakeLoginShell(home, ['/usr/bin', bun, python, unrelated, 'node_modules/.bin']);
     process.env.PATH = '/usr/bin:/bin';
     const added = await refreshToolPath(undefined, undefined, { home, shell });
-    expect(added).toEqual([`${home}/.bun/bin`, '/opt/tool/bin']);
-    expect(process.env.PATH).toBe(`/usr/bin:/bin:${home}/.bun/bin:/opt/tool/bin`);
+    expect(added).toEqual([bun, python]);
+    expect(process.env.PATH).toBe(`/usr/bin:/bin:${bun}:${python}`);
   });
 
   it('falls back to the known install folders when the login shell fails', async () => {

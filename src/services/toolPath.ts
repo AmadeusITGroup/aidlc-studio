@@ -13,10 +13,12 @@ import * as path from 'path';
  * binaries stay invisible until the whole app is quit. Studio therefore
  * re-reads the PATH the installers persisted, on every activation and after
  * an install:
- *  - macOS / Linux: the installers (aidlc, bun, Python, Homebrew, ...) write
- *    `export PATH=...` lines to the shell profile (~/.zshenv, ~/.bashrc,
- *    ~/.bash_profile, ~/.profile). Studio asks the user's login shell for its
- *    PATH, as VS Code does at startup, so every such change is seen;
+ *  - macOS / Linux: the installers (aidlc, bun, Git, Python, Homebrew, ...)
+ *    write `export PATH=...` lines to the shell profile (~/.zshenv,
+ *    ~/.bashrc, ~/.bash_profile, ~/.profile). Studio asks the user's login
+ *    shell for its PATH, as VS Code does at startup, and keeps only the
+ *    folders that hold one of the tools AI-DLC runs (AIDLC_TOOL_NAMES), not
+ *    the whole shell PATH;
  *  - Windows: the installers write the user / machine PATH in the registry,
  *    which Studio reads back;
  *  - the known aidlc / bun folders are a fallback when that fails.
@@ -49,6 +51,28 @@ export function knownToolBinDirs(
     path.posix.join(home, '.aidlc', 'bin'),
     path.posix.join(home, '.bun', 'bin'),
   ];
+}
+
+/**
+ * The tools AI-DLC and its installers put on PATH, and Studio or the AI-DLC
+ * hooks then run. A folder from the login shell's PATH is only added when it
+ * holds one of them.
+ */
+export const AIDLC_TOOL_NAMES: readonly string[] = ['aidlc', 'bun', 'git', 'python3', 'python'];
+
+/**
+ * The login-shell PATH entries to add: absolute folders that hold one of
+ * `toolNames`. A relative entry (`.`, `bin`) would resolve against whatever
+ * folder a command runs in, so it is never taken. Order kept.
+ */
+export function toolFolders(
+  entries: string[],
+  toolNames: readonly string[] = AIDLC_TOOL_NAMES,
+  exists: (file: string) => boolean = fs.existsSync
+): string[] {
+  return entries.filter(
+    (dir) => path.posix.isAbsolute(dir) && toolNames.some((name) => exists(path.posix.join(dir, name)))
+  );
 }
 
 /** The value of a `reg query ... /v Path` line, or null. */
@@ -182,7 +206,7 @@ export async function refreshToolPath(
       if (shellPath === null) {
         log?.(`Could not read the PATH of the login shell (${shell}); using the known install folders only.`);
       } else {
-        candidates.push(...shellPath.split(delimiter));
+        candidates.push(...toolFolders(shellPath.split(delimiter)));
       }
     }
     candidates.push(...knownToolBinDirs(platform, home, process.env).filter((d) => fs.existsSync(d)));
