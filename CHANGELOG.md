@@ -17,9 +17,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The System view has a Machine section (Git, bun, the installed `aidlc` CLI,
   Machine Health) and a Workspace section (Setup, AIDLC Framework, Workspace
   Health). Doctor checks show under Machine Health when doctor `--json` names
-  their section, and under Workspace Health otherwise.
-- New Install AI-DLC CLI command installs the CLI on the machine without
-  setting the workspace up.
+  their section, and under Workspace Health otherwise. Git, bun and the CLI
+  rows show status only; while bun or the CLI is missing, Machine Health
+  becomes Set Up My Machine.
+- New Set Up My Machine command installs bun and the CLI on the machine
+  without setting the workspace up.
 
 ### Fixed
 

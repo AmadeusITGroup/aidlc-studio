@@ -45,9 +45,9 @@
       },
       {
         "command": "amadeus-aidlc.installCli",
-        "title": "Install AI-DLC CLI",
+        "title": "Set Up My Machine",
         "category": "AIDLC Studio",
-        "icon": "$(cloud-download)"
+        "icon": "$(tools)"
       },
       {
         "command": "amadeus-aidlc.doctor",
@@ -295,7 +295,7 @@
       {
         "view": "amadeus-aidlc.workflowProgress",
         "when": "!amadeus-aidlc.setupDone && amadeus-aidlc.workspaceConfigured",
-        "contents": "AIDLC is set up in this workspace, but this machine is missing a prerequisite.\n[Set Up Machine](command:amadeus-aidlc.setup)\n\nSee Machine in the System panel above. The workspace is left as is."
+        "contents": "AIDLC is set up in this workspace, but this machine is missing a prerequisite.\n[Set Up My Machine](command:amadeus-aidlc.setup)\n\nSee Machine in the System panel above. The workspace is left as is."
       }
     ],
     "menus": {
@@ -320,6 +320,11 @@
         {
           "command": "amadeus-aidlc.installCli",
           "when": "view == amadeus-aidlc.system && viewItem == system-section-machine-cli-missing",
+          "group": "inline"
+        },
+        {
+          "command": "amadeus-aidlc.installGit",
+          "when": "view == amadeus-aidlc.system && viewItem == system-git-missing",
           "group": "inline"
         },
         {

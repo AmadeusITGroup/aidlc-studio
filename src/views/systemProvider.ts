@@ -21,10 +21,12 @@ type HealthScope = 'machine' | 'workspace';
  *   - Workspace: Setup (harnesses), the AIDLC Framework version, and Workspace Health
  * Every row is click-to-act:
  *   - Setup not done → click sets the workspace up
- *   - bun/Git/CLI missing → click installs it
+ *   - Git, bun and Installed CLI are status only (not clickable); missing
+ *     bun or CLI turns Machine Health into "Set Up My Machine", which installs
+ *     them; a missing Git row has an inline install button
  *   - Health → click runs /aidlc --doctor; after a doctor run it shows the
  *              result and expands to the checks needing attention
- *   - Installed CLI → click checks for updates; "Update CLI" when available
+ *   - Installed CLI → an inline "Update CLI" button when an update is available
  */
 export class SystemProvider implements vscode.TreeDataProvider<SystemItem> {
   private _onDidChangeTreeData = new vscode.EventEmitter<SystemItem | undefined | void>();
@@ -290,17 +292,16 @@ export class SystemProvider implements vscode.TreeDataProvider<SystemItem> {
       return item;
     }
 
-    // Not installed — click installs
+    // Not installed: Machine Health turns into "Set Up My Machine".
     const item = new SystemItem(
       'bun',
-      'Not installed — click to install',
+      'Not installed',
       new vscode.ThemeIcon('cloud-download', new vscode.ThemeColor('notificationsWarningIcon.foreground')),
       'system-bun-missing'
     );
     item.tooltip = new vscode.MarkdownString(
-      '**bun is not installed.**\n\nbun is the JavaScript runtime AIDLC uses for its hooks and deterministic tools.\n\n*Click to install bun.*'
+      '**bun is not installed.**\n\nbun is the JavaScript runtime AIDLC uses for its hooks and deterministic tools.\n\n*Use Set Up My Machine below to install it.*'
     );
-    item.command = { command: 'amadeus-aidlc.installBun', title: 'Install bun' };
     return item;
   }
 
@@ -322,17 +323,16 @@ export class SystemProvider implements vscode.TreeDataProvider<SystemItem> {
       return item;
     }
 
-    // Not installed — click installs
+    // Not installed: the row's inline button installs Git.
     const item = new SystemItem(
       'Git',
-      'Not installed — click to install',
+      'Not installed',
       new vscode.ThemeIcon('cloud-download', new vscode.ThemeColor('notificationsWarningIcon.foreground')),
       'system-git-missing'
     );
     item.tooltip = new vscode.MarkdownString(
-      '**Git is not installed.**\n\nGit is used to check whether you have access to a variant (`git ls-remote`) and to clone custom forks.\n\n*Click to install Git.*'
+      '**Git is not installed.**\n\nGit is used to check whether you have access to a variant (`git ls-remote`) and to clone custom forks.\n\n*Use the install button on this row to install Git.*'
     );
-    item.command = { command: 'amadeus-aidlc.installGit', title: 'Install Git' };
     return item;
   }
 
@@ -366,6 +366,9 @@ export class SystemProvider implements vscode.TreeDataProvider<SystemItem> {
     const label = scope === 'machine' ? 'Machine Health' : 'Workspace Health';
     const contextPrefix = `system-health-${scope}`;
     const issues = this.prerequisiteIssues(scope);
+    if (scope === 'machine' && issues.length > 0) {
+      return this.buildSetUpMachineItem();
+    }
     const doctor = this.doctorPart(scope);
     const doctorCommand = { command: 'amadeus-aidlc.doctor', title: 'Run Health Check' };
 
@@ -418,6 +421,26 @@ export class SystemProvider implements vscode.TreeDataProvider<SystemItem> {
       `**Issues found:**\n\n${issues.map((i) => `- ${i}`).join('\n')}\n\n*Click to run the full health check.*`
     );
     item.command = doctorCommand;
+    return item;
+  }
+
+  /**
+   * Stands in for Machine Health while bun or the CLI is missing: the rows
+   * above already show what is missing, this one installs it.
+   */
+  private buildSetUpMachineItem(): SystemItem {
+    const item = new SystemItem(
+      'Set Up My Machine',
+      this.cliMissing ? 'Install the aidlc CLI' : 'Install bun',
+      new vscode.ThemeIcon('tools', new vscode.ThemeColor('notificationsWarningIcon.foreground')),
+      'system-health-machine-setup'
+    );
+    item.tooltip = new vscode.MarkdownString(
+      '**This machine is missing a prerequisite.**\n\n*Click to install what is missing. The workspace is left as is.*'
+    );
+    item.command = this.cliMissing
+      ? { command: 'amadeus-aidlc.installCli', title: 'Set Up My Machine' }
+      : { command: 'amadeus-aidlc.installBun', title: 'Install bun' };
     return item;
   }
 
@@ -483,33 +506,31 @@ export class SystemProvider implements vscode.TreeDataProvider<SystemItem> {
     if (!this.versionInfo) {
       const item = new SystemItem(
         'Installed CLI',
-        'Click to check',
+        'Unknown',
         new vscode.ThemeIcon('question'),
         'system-version-unknown'
       );
       item.tooltip = new vscode.MarkdownString(
-        '**Installed CLI**\n\nThe globally-installed `aidlc` CLI variant, channel, and version.\n\n*Click to check for a CLI update (`aidlc update --check`).*'
+        '**Installed CLI**\n\nThe globally-installed `aidlc` CLI variant, channel, and version.'
       );
-      item.command = { command: 'amadeus-aidlc.checkForUpdates', title: 'Check for CLI Updates' };
       return item;
     }
 
     const { currentVersion, latestVersion, updateAvailable, variantDisplayId, cliAbsent } = this.versionInfo;
     const variant = this.variantLabel(this.versionInfo.variantDisplayId);
 
-    // No CLI installed → nothing to update, no latest shown (by design). Click
-    // installs the CLI.
+    // No CLI installed → nothing to update, no latest shown (by design).
+    // Machine Health turns into "Set Up My Machine".
     if (cliAbsent) {
       const item = new SystemItem(
         'Installed CLI',
-        'Not installed — click to install',
+        'Not installed',
         new vscode.ThemeIcon('warning', new vscode.ThemeColor('notificationsWarningIcon.foreground')),
         'system-version-absent'
       );
       item.tooltip = new vscode.MarkdownString(
-        '**No `aidlc` CLI installed.**\n\nThere is no machine-wide `aidlc` CLI, so there is nothing to update and no latest version to show.\n\n*Click to install the CLI.*'
+        '**No `aidlc` CLI installed.**\n\nThere is no machine-wide `aidlc` CLI, so there is nothing to update and no latest version to show.\n\n*Use Set Up My Machine below to install it.*'
       );
-      item.command = { command: 'amadeus-aidlc.installCli', title: 'Install AI-DLC CLI' };
       return item;
     }
 
@@ -521,9 +542,8 @@ export class SystemProvider implements vscode.TreeDataProvider<SystemItem> {
         'system-update'
       );
       item.tooltip = new vscode.MarkdownString(
-        `**CLI update available** (${variantDisplayId})\n\n- Current: \`${currentVersion ?? 'unknown'}\`\n- Latest: \`${latestVersion}\`\n\n*Click to upgrade the \`aidlc\` CLI (\`aidlc update\`). Then refresh the workspace via the Workspace section's AIDLC Framework row.*`
+        `**CLI update available** (${variantDisplayId})\n\n- Current: \`${currentVersion ?? 'unknown'}\`\n- Latest: \`${latestVersion}\`\n\n*Use the update button on this row to upgrade the \`aidlc\` CLI (\`aidlc update\`). Then refresh the workspace from the Workspace section's AIDLC Framework row.*`
       );
-      item.command = { command: 'amadeus-aidlc.updateCli', title: 'Update AIDLC CLI' };
       return item;
     }
 
@@ -531,14 +551,13 @@ export class SystemProvider implements vscode.TreeDataProvider<SystemItem> {
     if (!currentVersion) {
       const item = new SystemItem(
         'Installed CLI',
-        'Version unknown — click to re-check',
+        'Version unknown',
         new vscode.ThemeIcon('warning', new vscode.ThemeColor('notificationsWarningIcon.foreground')),
         'system-version-unknown'
       );
       item.tooltip = new vscode.MarkdownString(
-        `**Installed CLI version unknown.**\n\nCould not read the installed \`aidlc\` CLI version.${latestVersion !== 'unknown' ? `\n\nLatest available: \`${latestVersion}\`` : ''}\n\n*Click to re-check (\`aidlc update --check\`).*`
+        `**Installed CLI version unknown.**\n\nCould not read the installed \`aidlc\` CLI version.${latestVersion !== 'unknown' ? `\n\nLatest available: \`${latestVersion}\`` : ''}`
       );
-      item.command = { command: 'amadeus-aidlc.checkForUpdates', title: 'Check for CLI Updates' };
       return item;
     }
 
@@ -550,9 +569,8 @@ export class SystemProvider implements vscode.TreeDataProvider<SystemItem> {
       'system-version-current'
     );
     item.tooltip = new vscode.MarkdownString(
-      `**Installed CLI: ${variant} \`${currentVersion}\`**\n\nThe globally-installed \`aidlc\` CLI.${latestVersion !== 'unknown' ? ` You are on the latest version.` : ''}\n\n*Click to re-check for a CLI update.*`
+      `**Installed CLI: ${variant} \`${currentVersion}\`**\n\nThe globally-installed \`aidlc\` CLI.${latestVersion !== 'unknown' ? ` You are on the latest version.` : ''}`
     );
-    item.command = { command: 'amadeus-aidlc.checkForUpdates', title: 'Check for CLI Updates' };
     return item;
   }
 

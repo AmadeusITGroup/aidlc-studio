@@ -167,7 +167,7 @@ export class DocsPanel {
   <div class="card-grid">
     <div class="card">
       <div class="card-title">System</div>
-      <div class="card-desc">A Machine section (Git, bun, the aidlc CLI, Machine Health) and a Workspace section (Setup, AIDLC Framework version, Workspace Health), then the analytics dashboard and this documentation. Every item is click-to-act.</div>
+      <div class="card-desc">A Machine section (Git, bun, the aidlc CLI, Machine Health) and a Workspace section (Setup, AIDLC Framework version, Workspace Health), then the analytics dashboard and this documentation. Git, bun and the CLI show status only; while bun or the CLI is missing, Machine Health becomes Set Up My Machine.</div>
     </div>
     <div class="card">
       <div class="card-title">Workflow Progress</div>
@@ -212,7 +212,7 @@ export class DocsPanel {
   <table>
     <tr><th>Command</th><th>What it does</th></tr>
     <tr><td><code>Set Up AIDLC Workspace</code></td><td>One-click workspace setup (installs the aidlc CLI first if missing)</td></tr>
-    <tr><td><code>Install AI-DLC CLI</code></td><td>Install the aidlc CLI on this machine only</td></tr>
+    <tr><td><code>Set Up My Machine</code></td><td>Install bun and the aidlc CLI on this machine only</td></tr>
     <tr><td><code>/aidlc --doctor</code></td><td>Run health check</td></tr>
     <tr><td><code>/aidlc --doctor --export</code></td><td>Export diagnostic report</td></tr>
     <tr><td><code>Check for Updates</code></td><td>Check if newer version is available</td></tr>

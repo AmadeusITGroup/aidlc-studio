@@ -106,7 +106,7 @@ describe('SystemProvider sections', () => {
     expect(await labels(provider, workspace)).toEqual(['Setup', 'AIDLC Framework', 'Workspace Health']);
   });
 
-  it('a missing CLI: the Machine section lists it and its row installs the CLI', async () => {
+  it('a missing CLI: the Machine section lists it and Machine Health becomes Set Up My Machine', async () => {
     cliAbsent = true;
     configured = false;
     bun = false;
@@ -114,9 +114,13 @@ describe('SystemProvider sections', () => {
     const machine = await child(provider, undefined, 'Machine');
     expect(machine.description).toBe('Missing: bun, aidlc CLI');
     expect(machine.contextValue).toBe('system-section-machine-cli-missing');
-    expect((await child(provider, machine, 'Installed CLI')).command?.command).toBe('amadeus-aidlc.installCli');
-    const health = await child(provider, machine, 'Machine Health');
-    expect((await labels(provider, health))).toEqual(['bun not installed', 'aidlc CLI not installed']);
+    expect(await labels(provider, machine)).toEqual(['Git', 'bun', 'Installed CLI', 'Set Up My Machine']);
+    for (const status of ['Git', 'bun', 'Installed CLI']) {
+      expect((await child(provider, machine, status)).command).toBeUndefined();
+    }
+    const setUp = await child(provider, machine, 'Set Up My Machine');
+    expect(setUp.command?.command).toBe('amadeus-aidlc.installCli');
+    expect(setUp.collapsibleState).toBe(0);
     const workspace = await child(provider, undefined, 'Workspace');
     expect(workspace.description).toBe('Not set up');
     const workspaceHealth = await child(provider, workspace, 'Workspace Health');
@@ -128,10 +132,16 @@ describe('SystemProvider sections', () => {
     const provider = await loaded();
     const machine = await child(provider, undefined, 'Machine');
     expect(machine.description).toBe('Missing: aidlc CLI');
-    const health = await child(provider, machine, 'Machine Health');
-    expect(await labels(provider, health)).toEqual(['aidlc CLI not installed']);
+    expect((await child(provider, machine, 'Set Up My Machine')).command?.command).toBe('amadeus-aidlc.installCli');
     expect(contexts.get('amadeus-aidlc.setupDone')).toBe(false);
     expect(contexts.get('amadeus-aidlc.workspaceConfigured')).toBe(true);
+  });
+
+  it('only bun missing: Set Up My Machine installs bun', async () => {
+    bun = false;
+    const provider = await loaded();
+    const machine = await child(provider, undefined, 'Machine');
+    expect((await child(provider, machine, 'Set Up My Machine')).command?.command).toBe('amadeus-aidlc.installBun');
   });
 
   it('everything present: setup is done', async () => {
