@@ -19,6 +19,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Update Workspace no longer reports locally edited files when the CLI's plan
   counts no conflict (`conflict=0`).
+- The CLI update check reports an available update when `aidlc update --check`
+  exits with code 5, instead of an unknown latest version.
+- Doctor results come from `aidlc doctor --json` (the text output is still
+  read for older CLIs). The Health row shows the last result and lists the
+  checks that need attention.
 - Projects set up for GitHub Copilot are detected as installed (#19).
 - VS Code Insiders and OSS builds are recognized.
 - Messages say "the AI chat" instead of "Kiro chat".
