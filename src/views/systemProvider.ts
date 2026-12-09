@@ -13,13 +13,14 @@ import {
   splitDoctorResult,
   summarizeDoctorHealth,
 } from '../services/doctorStatus';
+import { PluginInfo, PluginInventory, readInstalledPlugins } from '../services/pluginReader';
 
 type HealthScope = 'machine' | 'workspace';
 
 /**
  * System view — two collapsible sections, then Analytics and Documentation:
  *   - Machine:   Git, bun, the installed `aidlc` CLI, and Machine Health
- *   - Workspace: Setup (harnesses), the AIDLC Framework version, and Workspace Health
+ *   - Workspace: Setup (harnesses), the AIDLC Framework version, Plugins, and Workspace Health
  * Every row is click-to-act:
  *   - Setup not done → click sets the workspace up
  *   - Git, bun and Installed CLI are status only (not clickable); a missing
@@ -29,6 +30,7 @@ type HealthScope = 'machine' | 'workspace';
  *   - Health → click runs /aidlc --doctor; after a doctor run it shows the
  *              result and expands to the checks needing attention
  *   - Installed CLI → an inline "Update CLI" button when an update is available
+ *   - Plugins → expands to the AI-DLC plugins composed into this workspace
  */
 export class SystemProvider implements vscode.TreeDataProvider<SystemItem> {
   private _onDidChangeTreeData = new vscode.EventEmitter<SystemItem | undefined | void>();
@@ -43,6 +45,8 @@ export class SystemProvider implements vscode.TreeDataProvider<SystemItem> {
   private gitVersion: string | null = null;
   private versionInfo: VersionInfo | null = null;
   private repoVersion: string | null = null;
+  /** undefined = not loaded yet; null = no framework data dir; empty plugins = none composed. */
+  private plugins: PluginInventory | null | undefined = undefined;
 
   constructor(
     private readonly ruleLoader: RuleLoader,
@@ -84,6 +88,9 @@ export class SystemProvider implements vscode.TreeDataProvider<SystemItem> {
 
     await this.updateSetupContext();
 
+    // Plugins are a fast LOCAL read of the framework's compiled data files.
+    await this.readPlugins();
+
     // Render the fast results right away.
     this.refresh();
 
@@ -91,6 +98,25 @@ export class SystemProvider implements vscode.TreeDataProvider<SystemItem> {
     // Run these without blocking loadStatus; refresh the view when each
     // resolves. Failures are swallowed so a network issue never hangs the UI.
     void this.loadVersionInfo(forceVersionCheck);
+  }
+
+  /**
+   * Re-read only the plugin inventory and refresh the view. Used by the file
+   * watcher on the framework's plugin data files, so a plugin change does not
+   * re-run the slower setup and version checks.
+   */
+  async reloadPlugins(): Promise<void> {
+    await this.readPlugins();
+    this.refresh();
+  }
+
+  private async readPlugins(): Promise<void> {
+    const workspaceUri = vscode.workspace.workspaceFolders?.[0]?.uri;
+    try {
+      this.plugins = workspaceUri ? await readInstalledPlugins(workspaceUri, this.install?.engineDir) : null;
+    } catch {
+      this.plugins = null;
+    }
   }
 
   /**
@@ -162,7 +188,12 @@ export class SystemProvider implements vscode.TreeDataProvider<SystemItem> {
       return [this.buildGitItem(), this.buildBunItem(), this.buildVersionItem(), this.buildHealthItem('machine')];
     }
     if (context.startsWith('system-section-workspace')) {
-      return [this.buildSetupItem(), this.buildRepoVersionItem(), this.buildHealthItem('workspace')];
+      return [
+        this.buildSetupItem(),
+        this.buildRepoVersionItem(),
+        this.buildPluginsItem(),
+        this.buildHealthItem('workspace'),
+      ];
     }
     if (context.startsWith('system-health-machine')) {
       return this.buildHealthChildren('machine');
@@ -170,7 +201,8 @@ export class SystemProvider implements vscode.TreeDataProvider<SystemItem> {
     if (context.startsWith('system-health-workspace')) {
       return this.buildHealthChildren('workspace');
     }
-    return [];
+    // Other expandable rows (Plugins, Bundled) carry their own children.
+    return element.children;
   }
 
   // --- Item builders ---
@@ -212,6 +244,123 @@ export class SystemProvider implements vscode.TreeDataProvider<SystemItem> {
     item.tooltip = new vscode.MarkdownString(
       '**Workspace**\n\nAI-DLC in this workspace: its harnesses, its framework version and its health.'
     );
+    return item;
+  }
+
+  // Plugins — the AI-DLC plugins composed into THIS workspace, read from the
+  // framework's compiled data files (<engine dir>/tools/data/plugin-*.json and
+  // the stage graph). Expands to one child row per plugin.
+  private buildPluginsItem(): SystemItem {
+    if (this.plugins === undefined) {
+      return new SystemItem('Plugins', 'Checking...', new vscode.ThemeIcon('loading~spin'), 'system-plugins-loading');
+    }
+
+    if (this.plugins === null) {
+      const item = new SystemItem(
+        'Plugins',
+        'Not configured',
+        new vscode.ThemeIcon('circle-slash', new vscode.ThemeColor('descriptionForeground')),
+        'system-plugins-na'
+      );
+      item.tooltip = new vscode.MarkdownString(
+        `**No plugin data.**\n\nThis workspace has no \`${this.install?.engineDir ?? '<engine dir>'}/tools/data/\` directory, so AI-DLC is not set up here.`
+      );
+      return item;
+    }
+
+    const { plugins, frameworkVersion } = this.plugins;
+
+    if (plugins.length === 0) {
+      const item = new SystemItem(
+        'Plugins',
+        'None installed',
+        new vscode.ThemeIcon('extensions', new vscode.ThemeColor('descriptionForeground')),
+        'system-plugins-none'
+      );
+      item.tooltip = new vscode.MarkdownString(
+        '**No plugins installed.**\n\nThis workspace runs the base AI-DLC framework only.\n\n*Run `/aidlc --doctor` for the framework\'s own view.*'
+      );
+      item.command = { command: 'amadeus-aidlc.doctor', title: 'Run Health Check' };
+      return item;
+    }
+
+    const installed = plugins.filter((p) => !p.bundled);
+    const bundled = plugins.filter((p) => p.bundled);
+
+    const children = installed.map((plugin) => this.buildPluginChild(plugin, plugin.version));
+    if (bundled.length > 0) {
+      children.push(this.buildBundledGroup(bundled, frameworkVersion));
+    }
+
+    const notSelected = plugins.filter((p) => p.selected === false).length;
+    const countParts = [`${installed.length} installed`];
+    if (bundled.length > 0) { countParts.push(`${bundled.length} bundled`); }
+    if (notSelected > 0) { countParts.push(`${notSelected} not selected`); }
+    const item = new SystemItem(
+      'Plugins',
+      countParts.join(' · '),
+      new vscode.ThemeIcon(
+        'extensions',
+        new vscode.ThemeColor(notSelected > 0 ? 'notificationsWarningIcon.foreground' : 'charts.blue')
+      ),
+      'system-plugins',
+      children
+    );
+    item.tooltip = new vscode.MarkdownString(
+      `**AI-DLC plugins: ${plugins.length}**\n\nPlugins composed into this workspace, read from \`${this.install?.engineDir ?? '<engine dir>'}/tools/data/\`. Plugins shipped with the framework release are grouped under **Bundled**.\n\n*Expand to see each plugin. Run \`/aidlc --doctor\` for the framework's own health check.*`
+    );
+    return item;
+  }
+
+  // Bundled — plugins the framework release itself shipped (their files are
+  // listed in aidlc-manifest.json). Each shows the release that brought it
+  // rather than a plugin version of its own. The release is taken from the
+  // Installed CLI row (variant + full version, same source); before that
+  // background check resolves, or without a CLI, the manifest's core
+  // frameworkVersion is used.
+  private buildBundledGroup(bundled: PluginInfo[], frameworkVersion: string | null): SystemItem {
+    const cliVersion = this.versionInfo && !this.versionInfo.cliAbsent
+      ? this.versionInfo.currentVersion
+      : null;
+    const version = cliVersion ?? frameworkVersion;
+    const release = cliVersion
+      ? `${this.variantLabel(this.versionInfo?.variantDisplayId ?? 'aws')} ${cliVersion}`
+      : frameworkVersion ? `AI-DLC ${frameworkVersion}` : null;
+    const item = new SystemItem(
+      'Bundled',
+      release ?? '',
+      new vscode.ThemeIcon('package', new vscode.ThemeColor('charts.blue')),
+      'system-plugins-bundled',
+      bundled.map((plugin) => this.buildPluginChild(plugin, version, true))
+    );
+    item.tooltip = new vscode.MarkdownString(
+      `**Bundled plugins: ${bundled.length}**\n\nShipped with the AI-DLC release${release ? ` (\`${release}\`)` : ''}, not installed separately.`
+    );
+    return item;
+  }
+
+  private buildPluginChild(plugin: PluginInfo, version: string | null, bundled = false): SystemItem {
+    // Show only the version; with no version recorded, show nothing.
+    const item = new SystemItem(
+      plugin.name,
+      version ? `v${version}` : '',
+      plugin.selected === false
+        ? new vscode.ThemeIcon('warning', new vscode.ThemeColor('notificationsWarningIcon.foreground'))
+        : new vscode.ThemeIcon('plug', new vscode.ThemeColor('testing.iconPassed')),
+      plugin.selected === false ? 'system-plugin-unselected' : 'system-plugin'
+    );
+
+    // Values come from workspace files: render them as inline code and strip
+    // backticks so file content cannot inject markdown.
+    const code = (value: string) => `\`${value.replace(/`/g, '')}\``;
+    const lines = [`**${code(plugin.name)}**${version ? ` ${code(version)}` : ''}`];
+    if (bundled) {
+      lines.push('', `Bundled with the AI-DLC framework${version ? ` ${code(version)}` : ''}.`);
+    }
+    if (plugin.selected === false) {
+      lines.push('', '*Found in the install but not in the `plugins` selection of `harness.json`.*');
+    }
+    item.tooltip = new vscode.MarkdownString(lines.join('\n'));
     return item;
   }
 
@@ -639,9 +788,16 @@ export class SystemItem extends vscode.TreeItem {
     label: string,
     description: string,
     icon: vscode.ThemeIcon,
-    contextValue: string
+    contextValue: string,
+    /** Child rows; a non-empty list makes the item expandable. */
+    readonly children: SystemItem[] = []
   ) {
-    super(label, vscode.TreeItemCollapsibleState.None);
+    super(
+      label,
+      children.length > 0
+        ? vscode.TreeItemCollapsibleState.Collapsed
+        : vscode.TreeItemCollapsibleState.None
+    );
     this.description = description;
     this.iconPath = icon;
     this.contextValue = contextValue;

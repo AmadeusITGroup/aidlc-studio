@@ -441,6 +441,19 @@ function activateInternal(context: vscode.ExtensionContext): void {
   intentsJsonWatcher.onDidCreate(onStateChange);
   context.subscriptions.push(intentsJsonWatcher);
 
+  // Watch the framework's plugin data files (in every engine dir, like the
+  // install watcher above) so the System panel's Plugins row updates when a
+  // plugin is composed or removed. Only the plugin inventory is re-read;
+  // harness.json changes already trigger a full loadStatus above.
+  const pluginDataWatcher = vscode.workspace.createFileSystemWatcher(
+    '{.kiro,.aidlc}/tools/data/{plugin-*,stage-graph,aidlc-manifest}.json'
+  );
+  const onPluginDataChange = () => { void systemProvider.reloadPlugins(); };
+  pluginDataWatcher.onDidChange(onPluginDataChange);
+  pluginDataWatcher.onDidCreate(onPluginDataChange);
+  pluginDataWatcher.onDidDelete(onPluginDataChange);
+  context.subscriptions.push(pluginDataWatcher);
+
   outputChannel.appendLine('AIDLC Studio activated.');
 
   // Show welcome page on first install (or if setting is enabled)

@@ -22,6 +22,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   needs it, is missing, Machine Health becomes Set Up My Machine.
 - New Set Up My Machine command installs the CLI and, when needed, bun on the
   machine without setting the workspace up.
+- System panel **Plugins** row, in the Workspace section, listing the AI-DLC
+  plugins composed into the workspace, with each plugin's version when one is
+  recorded. Plugins shipped with the framework release are grouped under
+  **Bundled** and show the AI-DLC release that brought them. Read from the
+  framework's `tools/data/` files in the installed harness folder; updates
+  when they change.
 
 ### Fixed
 

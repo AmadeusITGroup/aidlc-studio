@@ -106,7 +106,7 @@ describe('SystemProvider sections', () => {
     expect(machine.collapsibleState).toBe(2);
     expect(workspace.collapsibleState).toBe(2);
     expect(await labels(provider, machine)).toEqual(['Git', 'bun', 'Installed CLI', 'Machine Health']);
-    expect(await labels(provider, workspace)).toEqual(['Setup', 'AIDLC Framework', 'Workspace Health']);
+    expect(await labels(provider, workspace)).toEqual(['Setup', 'AIDLC Framework', 'Plugins', 'Workspace Health']);
   });
 
   it('a missing CLI: the Machine section lists it and Machine Health becomes Set Up My Machine', async () => {
