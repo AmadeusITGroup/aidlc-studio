@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import { UpdateChecker, VersionInfo } from '../services/updateChecker';
+import { compareFullVersion, isComparableVersion, UpdateChecker, VersionInfo } from '../services/updateChecker';
 import { RuleLoader } from '../services/ruleLoader';
 import { BunInstaller } from '../services/bunInstaller';
 import { GitInstaller } from '../services/gitInstaller';
@@ -168,6 +168,30 @@ export class SystemProvider implements vscode.TreeDataProvider<SystemItem> {
   /** No bun on this machine, for a variant that needs it. */
   private get bunMissing(): boolean {
     return this.bunInstalled === false && this.bunNeeded;
+  }
+
+  /** A newer CLI release than the installed one. Informational: the installed CLI still works. */
+  private get cliUpdate(): { current: string; latest: string } | null {
+    const info = this.versionInfo;
+    if (!info || info.cliAbsent || !info.updateAvailable || !info.currentVersion) {
+      return null;
+    }
+    return { current: info.currentVersion, latest: info.latestVersion };
+  }
+
+  /**
+   * The workspace's framework is newer than the installed CLI, so the CLI may not
+   * understand it. Only the numeric versions are compared: a variant's build
+   * suffix (e.g. Amadeus `-1a.…`) may be on one side only.
+   */
+  private get cliBehindFramework(): { current: string; framework: string } | null {
+    const current = this.versionInfo?.cliAbsent ? null : this.versionInfo?.currentVersion;
+    const framework = this.setupConfigured ? this.repoVersion : null;
+    if (!current || !framework || !isComparableVersion(current) || !isComparableVersion(framework)) {
+      return null;
+    }
+    const core = (v: string) => v.match(/\d+\.\d+\.\d+/)?.[0] ?? v;
+    return compareFullVersion(core(framework), core(current)) > 0 ? { current, framework } : null;
   }
 
   getTreeItem(element: SystemItem): vscode.TreeItem {
@@ -546,20 +570,28 @@ export class SystemProvider implements vscode.TreeDataProvider<SystemItem> {
       return this.buildSetUpMachineItem();
     }
     const doctor = this.doctorPart(scope);
+    const behind = scope === 'machine' ? this.cliBehindFramework : null;
+    const update = scope === 'machine' ? this.cliUpdate : null;
+    const behindNote = behind
+      ? `The workspace's AIDLC Framework (${behind.framework}) is newer than the installed CLI (${behind.current}): update the CLI.`
+      : null;
+    const updateNote = update ? `aidlc CLI ${update.latest} is available (installed: ${update.current}).` : null;
+    const notes = [behindNote, updateNote].filter((n): n is string => n !== null);
 
     const healthIcon = scope === 'machine' ? 'heart' : 'pulse';
 
     if (doctor) {
       const summary = summarizeDoctorHealth(doctor);
-      const state = issues.length > 0 ? 'fail' : summary.state;
+      const state = issues.length > 0 ? 'fail' : behind && summary.state === 'pass' ? 'warn' : summary.state;
       const icon = rowIcon(healthIcon, state === 'pass' ? 'ok' : state);
-      const item = new SystemItem(label, summary.description, icon, `${contextPrefix}-${state}`);
-      if (issues.length > 0 || doctor.checks.some((c) => !c.passed)) {
+      const description = behind && summary.state === 'pass' ? 'CLI older than the workspace framework' : summary.description;
+      const item = new SystemItem(label, description, icon, `${contextPrefix}-${state}`);
+      if (issues.length > 0 || notes.length > 0 || doctor.checks.some((c) => !c.passed)) {
         item.collapsibleState = vscode.TreeItemCollapsibleState.Expanded;
       }
       const lines = [`**Last doctor run:** ${doctor.summary ?? summary.description}`];
-      if (issues.length > 0) {
-        lines.push('', ...issues.map((i) => `- ${i}`));
+      if (issues.length > 0 || notes.length > 0) {
+        lines.push('', ...[...issues, ...notes].map((i) => `- ${i}`));
       }
       lines.push('', 'Run the health check again with the button on this row.');
       item.tooltip = new vscode.MarkdownString(lines.join('\n'));
@@ -569,14 +601,22 @@ export class SystemProvider implements vscode.TreeDataProvider<SystemItem> {
     if (issues.length === 0) {
       const item = new SystemItem(
         label,
-        'Prerequisites met',
-        rowIcon(healthIcon, 'ok'),
-        `${contextPrefix}-ok`
+        behind ? 'CLI older than the workspace framework' : 'Prerequisites met',
+        behind
+          ? rowIcon(healthIcon, 'warn')
+          : rowIcon(healthIcon, 'ok'),
+        `${contextPrefix}-${behind ? 'warn' : 'ok'}`
       );
+      if (notes.length > 0) {
+        item.collapsibleState = vscode.TreeItemCollapsibleState.Expanded;
+      }
       item.tooltip = new vscode.MarkdownString(
-        scope === 'machine' && lastDoctorResult()
-          ? '**Prerequisites met.**\n\nThe last doctor run named no machine checks, so they show under Workspace Health.\n\nRun the full `/aidlc --doctor` health check with the button on this row.'
-          : '**Prerequisites met.**\n\nRun the full `/aidlc --doctor` health check with the button on this row.'
+        (behind ? '**Prerequisites met, with a warning.**' : '**Prerequisites met.**') +
+        (notes.length > 0 ? `\n\n${notes.map((n) => `- ${n}`).join('\n')}` : '') +
+        (scope === 'machine' && lastDoctorResult()
+          ? '\n\nThe last doctor run named no machine checks, so they show under Workspace Health.'
+          : '') +
+        '\n\nRun the full `/aidlc --doctor` health check with the button on this row.'
       );
       return item;
     }
@@ -622,9 +662,24 @@ export class SystemProvider implements vscode.TreeDataProvider<SystemItem> {
       new vscode.ThemeIcon('error', new vscode.ThemeColor('testing.iconFailed')),
       'system-health-issue'
     ));
+    const behind = scope === 'machine' ? this.cliBehindFramework : null;
+    if (behind) {
+      const item = new SystemItem(
+        'CLI older than the workspace framework',
+        `framework ${behind.framework}, CLI ${behind.current}`,
+        new vscode.ThemeIcon('warning', new vscode.ThemeColor('notificationsWarningIcon.foreground')),
+        'system-health-cli-behind'
+      );
+      item.tooltip = new vscode.MarkdownString(
+        `**The workspace's AIDLC Framework (\`${behind.framework}\`) is newer than the installed CLI (\`${behind.current}\`).**\n\nThe CLI may not understand this workspace. Update the CLI with the button on this row.`
+      );
+      children.push(item);
+    }
+    const update = scope === 'machine' ? this.cliUpdate : null;
+    const updateChild = update ? this.buildCliUpdateNote(update) : null;
     const doctor = this.doctorPart(scope);
     if (!doctor) {
-      return children;
+      return updateChild ? [...children, updateChild] : children;
     }
     const ordered: DoctorCheck[] = [
       ...doctor.checks.filter((c) => c.severity === 'fail'),
@@ -650,7 +705,21 @@ export class SystemProvider implements vscode.TreeDataProvider<SystemItem> {
       child.tooltip = tooltip;
       children.push(child);
     }
-    return children;
+    return updateChild ? [...children, updateChild] : children;
+  }
+
+  /** Information under Machine Health: a newer CLI exists. It never changes the health state. */
+  private buildCliUpdateNote(update: { current: string; latest: string }): SystemItem {
+    const item = new SystemItem(
+      `aidlc CLI ${update.latest} available`,
+      `installed ${update.current}`,
+      new vscode.ThemeIcon('info', new vscode.ThemeColor('notificationsInfoIcon.foreground')),
+      'system-health-cli-update'
+    );
+    item.tooltip = new vscode.MarkdownString(
+      `**A newer \`aidlc\` CLI is available: \`${update.latest}\`** (installed: \`${update.current}\`).\n\nThe installed CLI still works. Update it (\`aidlc update\`) with the button on this row, then refresh the workspace from the AIDLC Framework row.`
+    );
+    return item;
   }
 
   /**
@@ -704,16 +773,25 @@ export class SystemProvider implements vscode.TreeDataProvider<SystemItem> {
       return item;
     }
 
-    if (updateAvailable) {
+    const behind = this.cliBehindFramework;
+    if (currentVersion && (updateAvailable || behind)) {
       const item = new SystemItem(
-        'CLI Update Available',
-        `${variant} ${currentVersion ?? '?'} → ${latestVersion} — Update CLI`,
-        rowIcon('arrow-circle-up', 'info'),
+        'Installed CLI',
+        updateAvailable ? `${variant} ${currentVersion} (${latestVersion} available)` : `${variant} ${currentVersion}`,
+        behind
+          ? rowIcon('terminal', 'warn')
+          : rowIcon('terminal', 'info'),
         'system-update'
       );
-      item.tooltip = new vscode.MarkdownString(
-        `**CLI update available** (${variantDisplayId})\n\n- Current: \`${currentVersion ?? 'unknown'}\`\n- Latest: \`${latestVersion}\`\n\n*Use the update button on this row to upgrade the \`aidlc\` CLI (\`aidlc update\`). Then refresh the workspace from the Workspace section's AIDLC Framework row.*`
-      );
+      const lines = [`**Installed CLI: ${variant} \`${currentVersion}\`** (${variantDisplayId})`];
+      if (behind) {
+        lines.push('', `The workspace's AIDLC Framework (\`${behind.framework}\`) is newer than this CLI, which may not understand it.`);
+      }
+      if (updateAvailable) {
+        lines.push('', `A newer CLI is available: \`${latestVersion}\`.`);
+      }
+      lines.push('', 'Update the CLI (`aidlc update`) with the button on this row, then refresh the workspace from the AIDLC Framework row.');
+      item.tooltip = new vscode.MarkdownString(lines.join('\n'));
       return item;
     }
 
@@ -756,7 +834,7 @@ export class SystemProvider implements vscode.TreeDataProvider<SystemItem> {
         'system-repo-version'
       );
       item.tooltip = new vscode.MarkdownString(
-        `**AIDLC Framework: \`${this.repoVersion}\`**\n\nThe AIDLC framework-rules version configured in this repo (\`AIDLC_VERSION\` in \`${this.versionFilePath()}\`).\n\nThis is the version of the rules in this project — distinct from the installed CLI in the Machine section. The two can legitimately differ.\n\nTo refresh this workspace against the installed CLI (\`aidlc config\`), use the button on this row.`
+        `**AIDLC Framework: \`${this.repoVersion}\`**\n\nThe AIDLC framework-rules version configured in this repo (\`AIDLC_VERSION\` in \`${this.versionFilePath()}\`).\n\nThis is the version of the rules in this project — distinct from the installed CLI in the Machine section. The two can differ; Machine Health warns when this framework is newer than the CLI.\n\nTo refresh this workspace against the installed CLI (\`aidlc config\`), use the button on this row.`
       );
       return item;
     }

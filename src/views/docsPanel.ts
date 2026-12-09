@@ -167,7 +167,7 @@ export class DocsPanel {
   <div class="card-grid">
     <div class="card">
       <div class="card-title">System</div>
-      <div class="card-desc">A Machine section (Git, bun, the aidlc CLI, Machine Health) and a Workspace section (Setup, AIDLC Framework version, installed AI-DLC plugins, Workspace Health), then the analytics dashboard and this documentation. Each row has its own icon, coloured by its status; only rows that do something show a button on the right when you hover over them. While the CLI, or bun for an AI-DLC version that needs it, is missing, Machine Health becomes Set Up My Machine. The Health and AIDLC Framework rows have buttons to run the health check and refresh the workspace.</div>
+      <div class="card-desc">A Machine section (Git, bun, the aidlc CLI, Machine Health) and a Workspace section (Setup, AIDLC Framework version, installed AI-DLC plugins, Workspace Health), then the analytics dashboard and this documentation. Each row has its own icon, coloured by its status; only rows that do something show a button on the right when you hover over them. While the CLI, or bun for an AI-DLC version that needs it, is missing, Machine Health becomes Set Up My Machine. The Health and AIDLC Framework rows have buttons to run the health check and refresh the workspace. A newer CLI is shown on Installed CLI and under Machine Health; Machine Health warns when the workspace framework is newer than the CLI.</div>
     </div>
     <div class="card">
       <div class="card-title">Workflow Progress</div>

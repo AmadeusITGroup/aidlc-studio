@@ -24,6 +24,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   framework...), coloured by its status. Only rows that do something show a
   button on the right on hover; status rows do nothing when clicked. The health check and workspace refresh run from
   the buttons on the Health and AIDLC Framework rows.
+- A newer CLI release shows on the Installed CLI row ("1.2.3 (1.3.0
+  available)") with an info icon and an update button, and as an info line
+  under Machine Health, which stays green. Machine Health warns when the
+  workspace's AIDLC Framework is newer than the installed CLI.
 - New Set Up My Machine command installs the CLI and, when needed, bun on the
   machine without setting the workspace up.
 - System panel **Plugins** row, in the Workspace section, listing the AI-DLC

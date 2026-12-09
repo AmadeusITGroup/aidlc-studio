@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const contexts = vi.hoisted(() => new Map<string, unknown>());
+const repo = vi.hoisted(() => ({ version: null as string | null }));
 
 vi.mock('vscode', () => {
   class TreeItem {
@@ -33,7 +34,7 @@ vi.mock('vscode', () => {
   };
 });
 
-vi.mock('../services/repoVersionReader', () => ({ readRepoAidlcVersion: async () => null }));
+vi.mock('../services/repoVersionReader', () => ({ readRepoAidlcVersion: async () => repo.version }));
 
 import { SystemItem, SystemProvider } from './systemProvider';
 import { parseDoctorOutput } from '../services/doctorParser';
@@ -63,6 +64,8 @@ let configured: boolean;
 let bun: boolean;
 let git: boolean;
 let cliAbsent: boolean;
+let cliVersion: string;
+let cliLatest: string;
 
 let installMethod: string;
 function makeProvider(): SystemProvider {
@@ -72,7 +75,7 @@ function makeProvider(): SystemProvider {
   };
   const versionInfo = () => (cliAbsent
     ? { currentVersion: null, latestVersion: 'unknown', updateAvailable: false, variantDisplayId: 'aws', cliAbsent: true }
-    : { currentVersion: '1.2.3', latestVersion: '1.2.3', updateAvailable: false, variantDisplayId: 'aws' });
+    : { currentVersion: cliVersion, latestVersion: cliLatest, updateAvailable: cliLatest !== cliVersion, variantDisplayId: 'aws' });
   const updateChecker = { getVersionInfo: async () => versionInfo(), checkForUpdates: async () => versionInfo() };
   const bunInstaller = { check: async () => ({ installed: bun, version: bun ? '1.1.0' : undefined }) };
   const gitInstaller = { check: async () => ({ installed: git, version: git ? '2.40.0' : undefined }) };
@@ -114,6 +117,9 @@ beforeEach(() => {
   git = true;
   cliAbsent = false;
   installMethod = 'amadeus-cli'; // a variant that runs on bun
+  cliVersion = '1.2.3';
+  cliLatest = '1.2.3';
+  repo.version = null;
   contexts.clear();
 });
 
@@ -199,6 +205,43 @@ describe('SystemProvider sections', () => {
     const setUp = await child(provider, machine, 'Set Up My Machine');
     expect(setUp.description).toBe('Install the aidlc CLI');
     expect(setUp.command?.command).toBe('amadeus-aidlc.installCli');
+  });
+
+  it('a newer CLI release is information: Installed CLI and Machine Health stay non-warning', async () => {
+    cliLatest = '1.3.0';
+    const provider = await loaded();
+    const machine = await child(provider, undefined, 'Machine');
+    const cli = await child(provider, machine, 'Installed CLI');
+    expect(cli.description).toBe('AWS 1.2.3 (1.3.0 available)');
+    expect((cli.iconPath as { id: string }).id).toBe('terminal');
+    expect(iconColor(cli)).toBe('notificationsInfoIcon.foreground');
+    expect(cli.contextValue).toBe('system-update');
+    const health = await child(provider, machine, 'Machine Health');
+    expect(health.contextValue).toBe('system-health-machine-ok');
+    expect(health.description).toBe('Prerequisites met');
+    const notes = await provider.getChildren(health);
+    expect(notes.map((n) => n.label)).toEqual(['aidlc CLI 1.3.0 available']);
+    expect(notes[0].contextValue).toBe('system-health-cli-update');
+  });
+
+  it('a workspace framework newer than the CLI is a Machine Health warning', async () => {
+    repo.version = '1.4.0';
+    const provider = await loaded();
+    const machine = await child(provider, undefined, 'Machine');
+    expect(iconColor(await child(provider, machine, 'Installed CLI'))).toBe('notificationsWarningIcon.foreground');
+    const health = await child(provider, machine, 'Machine Health');
+    expect(health.contextValue).toBe('system-health-machine-warn');
+    expect(health.description).toBe('CLI older than the workspace framework');
+    expect((await provider.getChildren(health)).map((n) => n.contextValue)).toEqual(['system-health-cli-behind']);
+  });
+
+  it('a variant build suffix alone does not make the CLI older than the framework', async () => {
+    cliVersion = '2.10.0-1a.1.10.0';
+    cliLatest = cliVersion;
+    repo.version = '2.10.0';
+    const provider = await loaded();
+    const machine = await child(provider, undefined, 'Machine');
+    expect((await child(provider, machine, 'Machine Health')).contextValue).toBe('system-health-machine-ok');
   });
 
   it('doctor checks without a section all show under Workspace Health', async () => {

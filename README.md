@@ -59,7 +59,7 @@ Then press `F5` to launch the Extension Development Host.
 
 | View | Purpose |
 |------|---------|
-| **System** | **Machine** section (Git, bun, Installed CLI, Machine Health) and **Workspace** section (Setup, AIDLC Framework, Plugins, Workspace Health), then Analytics and Documentation. Git, bun and Installed CLI show status only; while the CLI, or bun for an AI-DLC version that needs it, is missing, Machine Health becomes **Set Up My Machine** |
+| **System** | **Machine** section (Git, bun, Installed CLI, Machine Health) and **Workspace** section (Setup, AIDLC Framework, Plugins, Workspace Health), then Analytics and Documentation. Each row has its own icon, coloured by its status; only rows that do something show a button on the right when you hover over them. While the CLI, or bun for an AI-DLC version that needs it, is missing, Machine Health becomes **Set Up My Machine**. Health and AIDLC Framework rows have buttons to run the health check and refresh the workspace. A newer CLI is shown on Installed CLI and under Machine Health; Machine Health warns when the workspace framework is newer than the CLI |
 | **Workflow Progress** | Intent, scope, depth, current phase/stage, progress bar, lead agent |
 | **Stages** | All stages by phase with live status icons and inline approve/skip actions |
 | **Artifacts** | Generated files on disk, reviewable vs framework-internal, with approval status |

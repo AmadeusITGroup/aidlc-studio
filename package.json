@@ -354,7 +354,7 @@
         },
         {
           "command": "amadeus-aidlc.updateCli",
-          "when": "view == amadeus-aidlc.system && viewItem == system-update",
+          "when": "view == amadeus-aidlc.system && viewItem =~ /^system-(update|health-cli-update|health-cli-behind)$/",
           "group": "inline"
         },
         {
