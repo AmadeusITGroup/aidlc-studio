@@ -6,7 +6,7 @@ It works with the open-source [AWS AI-DLC](https://github.com/awslabs/aidlc-work
 
 ## What it does
 
-- **One-click setup** — installs the AI-DLC framework, checks for `bun`, and verifies with `/aidlc --doctor`
+- **One-click setup** — installs the AI-DLC framework, checks for `bun` when needed, and verifies with `/aidlc --doctor`
 - **Variant choice** — pick AWS (open source) or Amadeus during setup; each uses its correct install method
 - **Live workflow view** — current intent, scope, phase, stage, progress bar, and lead agent in the sidebar
 - **Stage tracking** — every stage grouped by phase with status (completed, active, awaiting approval, revised, skipped, pending)
@@ -26,7 +26,7 @@ AIDLC Studio is **read-only** over the AI-DLC framework. It reads the files the 
 
 - Kiro IDE, or VS Code 1.85+
 - Internet access for the initial setup (downloads the framework)
-- `bun`, for AI-DLC versions that run on it (the AWS native install does not) — the extension installs it for you if missing and configures PATH for Kiro's shells
+- `bun`, for AI-DLC versions that run on it (not the AWS native install, nor AI-DLC 2.11.4 and later) — the extension installs it for you if missing and configures PATH for Kiro's shells
 
 ### Install the extension
 
@@ -59,7 +59,7 @@ Then press `F5` to launch the Extension Development Host.
 
 | View | Purpose |
 |------|---------|
-| **System** | **Machine** section (Git, bun, Installed CLI, Machine Health) and **Workspace** section (Setup, AIDLC Framework, Plugins, Workspace Health), then Analytics and Documentation. Each row has its own icon, coloured by its status; only rows that do something show a button on the right when you hover over them. While the CLI, or bun for an AI-DLC version that needs it, is missing, Machine Health becomes **Set Up My Machine**. Health and AIDLC Framework rows have buttons to run the health check and refresh the workspace. A newer CLI is shown on Installed CLI and under Machine Health; Machine Health warns when the workspace framework is newer than the CLI |
+| **System** | **Machine** section (Git, bun when needed, Installed CLI, Machine Health) and **Workspace** section (Setup, AIDLC Framework, Plugins, Workspace Health), then Analytics and Documentation. Each row has its own icon, coloured by its status; only rows that do something show a button on the right when you hover over them. While the CLI, or bun for an AI-DLC version that needs it, is missing, Machine Health becomes **Set Up My Machine**. Health and AIDLC Framework rows have buttons to run the health check and refresh the workspace. A newer CLI is shown on Installed CLI and under Machine Health; Machine Health warns when the workspace framework is newer than the CLI |
 | **Workflow Progress** | Intent, scope, depth, current phase/stage, progress bar, lead agent |
 | **Stages** | All stages by phase with live status icons and inline approve/skip actions |
 | **Artifacts** | Generated files on disk, reviewable vs framework-internal, with approval status |

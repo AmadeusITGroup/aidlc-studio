@@ -157,13 +157,29 @@ export const AIDLC_VARIANTS: AidlcVariant[] = [
 export const DEFAULT_VARIANT_ID = 'aws';
 
 /**
- * Whether a variant needs bun on the machine. A native install (AWS) runs its
- * hooks and commands through the `aidlc` binary and never calls bun, so
- * neither its installer nor its project needs it. The other install methods
- * run bun tools (the Amadeus machine installer installs bun itself).
+ * The first core release whose installed CLI runs every hook, tool and sensor
+ * through the `aidlc` binary, so neither the machine nor the project needs bun
+ * (its doctor reports bun as not required). Only the leading `X.Y.Z` counts.
  */
-export function variantNeedsBun(variant: Pick<AidlcVariant, 'installMethod'>): boolean {
-  return variant.installMethod !== 'native-installer';
+export const BUN_NOT_NEEDED_FROM = '2.11.4';
+
+/**
+ * Whether a variant needs bun on the machine, given the AI-DLC versions in use
+ * (the installed CLI, the workspace framework; null when unknown).
+ * - A native install (AWS) never calls bun.
+ * - A copied AI-DLC (git-clone-copy, repo-installer) runs its hooks and tools
+ *   on bun.
+ * - A CLI install (amadeus-cli) needs it only when a known version is older
+ *   than BUN_NOT_NEEDED_FROM. With no known version there is no CLI yet: its
+ *   installer installs a current release, which needs no bun.
+ */
+export function variantNeedsBun(
+  variant: Pick<AidlcVariant, 'installMethod'>,
+  ...versions: (string | null | undefined)[]
+): boolean {
+  if (variant.installMethod === 'native-installer') { return false; }
+  if (variant.installMethod !== 'amadeus-cli') { return true; }
+  return versions.some((v) => !!v && /\d+\.\d+\.\d+/.test(v) && compareSemver(v, BUN_NOT_NEEDED_FROM) < 0);
 }
 
 /**

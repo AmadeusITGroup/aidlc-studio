@@ -14,8 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   another harness to an installed project. The CLI answers through a dry run.
 - When the installed CLI keeps harnesses apart, Setup says so for a project
   set up for another harness and leaves the project as it is.
-- The System view has a Machine section (Git, bun, the installed `aidlc` CLI,
-  Machine Health) and a Workspace section (Setup, AIDLC Framework, Workspace
+- The System view has a Machine section (Git, bun when needed, the installed
+  `aidlc` CLI, Machine Health) and a Workspace section (Setup, AIDLC Framework, Workspace
   Health). Doctor checks show under Machine Health when doctor `--json` names
   their section, and under Workspace Health otherwise. Git, bun and the CLI
   rows show status only; while the CLI, or bun for an AI-DLC version that
@@ -62,7 +62,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   new CLI there too. From the login shell's PATH, only the folders holding a
   tool AI-DLC runs are added.
 - The AWS install no longer installs bun: its native installer and the
-  projects it sets up run without it. bun shows as "Not needed" there.
+  projects it sets up run without it.
+- From AI-DLC 2.11.4 the installed `aidlc` CLI runs every hook and tool
+  itself, so bun is not needed there either: the machine installer Studio
+  launches skips it (`--skip-bun`, `-SkipBun`), and Setup and Set Up My
+  Machine no longer ask for it. bun is still needed for an older installed
+  CLI or workspace framework, and for a copied AI-DLC.
+- The System view shows the bun row only when this AI-DLC needs bun,
+  instead of a "Not needed" row.
+- Switching intent from Studio runs `aidlc engine intent switch` when the
+  `aidlc` CLI is installed, so it works without bun. A copied AI-DLC keeps
+  using its bun tool.
 - The Installed CLI row names the CLI that is installed: an AWS CLI used in
   a Kiro project is no longer shown as Amadeus.
 

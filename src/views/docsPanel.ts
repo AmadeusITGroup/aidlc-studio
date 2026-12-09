@@ -122,7 +122,7 @@ export class DocsPanel {
   <h3>1. Initial Setup</h3>
   <p>Look at the <strong>System</strong> panel in the sidebar. If Setup in its Workspace section shows "Not set up", click it. The extension will:</p>
   <ol>
-    <li>Install <code>bun</code> (JavaScript runtime for AIDLC hooks) if missing, for AI-DLC versions that run on it (the AWS native install does not)</li>
+    <li>Install <code>bun</code> (JavaScript runtime for AIDLC hooks) if missing, for AI-DLC versions that run on it (not the AWS native install, nor AI-DLC 2.11.4 and later)</li>
     <li>Install the AI-DLC framework for your chosen variant</li>
     <li>Copy the framework into your workspace (<code>aidlc/</code> plus <code>.kiro/</code> for Kiro, or <code>.github/</code> and <code>.aidlc/</code> for GitHub Copilot)</li>
     <li>Run <code>/aidlc --doctor</code> to verify everything works</li>
@@ -167,7 +167,7 @@ export class DocsPanel {
   <div class="card-grid">
     <div class="card">
       <div class="card-title">System</div>
-      <div class="card-desc">A Machine section (Git, bun, the aidlc CLI, Machine Health) and a Workspace section (Setup, AIDLC Framework version, installed AI-DLC plugins, Workspace Health), then the analytics dashboard and this documentation. Each row has its own icon, coloured by its status; only rows that do something show a button on the right when you hover over them. While the CLI, or bun for an AI-DLC version that needs it, is missing, Machine Health becomes Set Up My Machine. The Health and AIDLC Framework rows have buttons to run the health check and refresh the workspace. A newer CLI is shown on Installed CLI and under Machine Health; Machine Health warns when the workspace framework is newer than the CLI.</div>
+      <div class="card-desc">A Machine section (Git, bun when this AI-DLC needs it, the aidlc CLI, Machine Health) and a Workspace section (Setup, AIDLC Framework version, installed AI-DLC plugins, Workspace Health), then the analytics dashboard and this documentation. Each row has its own icon, coloured by its status; only rows that do something show a button on the right when you hover over them. While the CLI, or bun for an AI-DLC version that needs it, is missing, Machine Health becomes Set Up My Machine. The Health and AIDLC Framework rows have buttons to run the health check and refresh the workspace. A newer CLI is shown on Installed CLI and under Machine Health; Machine Health warns when the workspace framework is newer than the CLI.</div>
     </div>
     <div class="card">
       <div class="card-title">Workflow Progress</div>

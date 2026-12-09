@@ -135,21 +135,19 @@ describe('SystemProvider sections', () => {
     expect(await labels(provider, workspace)).toEqual(['Setup', 'AIDLC Framework', 'Plugins', 'Workspace Health']);
   });
 
-  it('a missing CLI: the Machine section lists it and Machine Health becomes Set Up My Machine', async () => {
+  it('a missing CLI: the Machine section lists it and Machine Health becomes Set Up My Machine; no bun row, its installer sets up a release that needs none', async () => {
     cliAbsent = true;
     configured = false;
     bun = false;
     const provider = await loaded();
     const machine = await child(provider, undefined, 'Machine');
-    expect(machine.description).toBe('Missing: bun, aidlc CLI');
+    expect(machine.description).toBe('Missing: aidlc CLI');
     expect(machine.contextValue).toBe('system-section-machine-cli-missing');
-    expect(await labels(provider, machine)).toEqual(['Git', 'bun', 'Installed CLI', 'Set Up My Machine']);
-    for (const status of ['Git', 'bun', 'Installed CLI']) {
+    expect(await labels(provider, machine)).toEqual(['Git', 'Installed CLI', 'Set Up My Machine']);
+    for (const status of ['Git', 'Installed CLI']) {
       expect((await child(provider, machine, status)).command).toBeUndefined();
     }
-    for (const missing of ['bun', 'Installed CLI']) {
-      expect(iconColor(await child(provider, machine, missing))).toBe('notificationsWarningIcon.foreground');
-    }
+    expect(iconColor(await child(provider, machine, 'Installed CLI'))).toBe('notificationsWarningIcon.foreground');
     const setUp = await child(provider, machine, 'Set Up My Machine');
     expect(setUp.command?.command).toBe('amadeus-aidlc.installCli');
     expect(setUp.collapsibleState).toBe(0);
@@ -181,18 +179,42 @@ describe('SystemProvider sections', () => {
     expect(contexts.get('amadeus-aidlc.setupDone')).toBe(true);
   });
 
-  it('a native install (AWS) without bun: bun is not needed, nothing is missing', async () => {
+  it('a native install (AWS) without bun: no bun row, nothing is missing', async () => {
     installMethod = 'native-installer';
     bun = false;
     const provider = await loaded();
     const machine = await child(provider, undefined, 'Machine');
-    expect(machine.description).toBe('Git, bun, aidlc CLI');
-    expect(await labels(provider, machine)).toEqual(['Git', 'bun', 'Installed CLI', 'Machine Health']);
-    const bunRow = await child(provider, machine, 'bun');
-    expect(bunRow.description).toBe('Not needed');
-    expect(bunRow.contextValue).toBe('system-bun-not-needed');
+    expect(machine.description).toBe('Git, aidlc CLI');
+    expect(await labels(provider, machine)).toEqual(['Git', 'Installed CLI', 'Machine Health']);
     expect((await child(provider, machine, 'Machine Health')).description).toBe('Prerequisites met');
     expect(contexts.get('amadeus-aidlc.setupDone')).toBe(true);
+  });
+
+  it('a 2.11.4 CLI install, with or without bun: no bun row, nothing is missing', async () => {
+    cliVersion = '2.11.4-1a.1.1.0';
+    cliLatest = cliVersion;
+    repo.version = '2.11.4';
+    for (const installed of [false, true]) {
+      bun = installed;
+      const provider = await loaded();
+      const machine = await child(provider, undefined, 'Machine');
+      expect(machine.description).toBe('Git, aidlc CLI');
+      expect(await labels(provider, machine)).toEqual(['Git', 'Installed CLI', 'Machine Health']);
+      expect((await child(provider, machine, 'Machine Health')).description).toBe('Prerequisites met');
+      expect(contexts.get('amadeus-aidlc.setupDone')).toBe(true);
+    }
+  });
+
+  it('a 2.11.4 CLI on a workspace framework older than 2.11.4: bun is needed', async () => {
+    cliVersion = '2.11.4-1a.1.1.0';
+    cliLatest = cliVersion;
+    repo.version = '2.10.0';
+    bun = false;
+    const provider = await loaded();
+    const machine = await child(provider, undefined, 'Machine');
+    expect(machine.description).toBe('Missing: bun');
+    expect(await labels(provider, machine)).toEqual(['Git', 'bun', 'Installed CLI', 'Set Up My Machine']);
+    expect((await child(provider, machine, 'Set Up My Machine')).command?.command).toBe('amadeus-aidlc.installBun');
   });
 
   it('a native install (AWS) without bun or the CLI: Set Up My Machine installs the CLI only', async () => {
@@ -275,7 +297,7 @@ describe('SystemProvider sections', () => {
     for (const row of rows.filter((r) => r.command)) {
       expect(inlineCommands(row.contextValue), String(row.label)).toContain(row.command?.command);
     }
-    for (const status of ['Git', 'bun', 'Installed CLI']) {
+    for (const status of ['Git', 'Installed CLI']) {
       expect(inlineCommands((await child(provider, machine, status)).contextValue), status).toEqual([]);
     }
   });

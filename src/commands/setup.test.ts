@@ -3,6 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 // --- Controllable test doubles the mocks read from ---
 let cliPresent: boolean;
 let detectedVariantId: 'aws' | 'amadeus' | null;
+let detectedVersion: string | null; // the installed CLI's version
+let frameworkVersion: string | null; // the workspace's AIDLC Framework version
 let quickPickId: string | undefined; // what the variant picker returns
 let doctorPassed: boolean;
 let accessResult: { accessible: boolean; reason?: string };
@@ -79,10 +81,12 @@ vi.mock('../services/cliPresence', () => ({
   detectCliPresence: async () => ({
     present: cliPresent,
     variantId: detectedVariantId,
-    version: null,
+    version: detectedVersion,
     source: cliPresent ? 'binary' : 'absent',
   }),
 }));
+
+vi.mock('../services/repoVersionReader', () => ({ readRepoAidlcVersion: async () => frameworkVersion }));
 
 vi.mock('../services/aidlcCli', () => ({
   AidlcCli: class {
@@ -211,6 +215,8 @@ beforeEach(() => {
   bunChecks.count = 0;
   cliPresent = false;
   detectedVariantId = null;
+  detectedVersion = null;
+  frameworkVersion = null;
   quickPickId = undefined;
   doctorPassed = true;
   accessResult = { accessible: true };
@@ -672,9 +678,10 @@ describe('SetupCommand — set-up workspace, machine missing prerequisites', () 
     expect(infos).toContain('AI-DLC CLI installed.');
   });
 
-  it('CLI present, bun missing: installs bun only', async () => {
+  it('CLI older than 2.11.4 present, bun missing: installs bun only', async () => {
     cliPresent = true;
     detectedVariantId = 'amadeus';
+    detectedVersion = '2.10.0-1a.1.10.0';
     bunState.installed = false;
     const cmd = new SetupCommand(
       makeRuleLoader({ configured: true, install: copilot }),
@@ -687,6 +694,42 @@ describe('SetupCommand — set-up workspace, machine missing prerequisites', () 
     expect(bunState.installs).toBe(1);
     expect(warnings).toEqual([]);
     expect(calls).not.toContain('launchAmadeusInstaller');
+    expect(calls).not.toContain('configureWorkspaceForVariant');
+  });
+
+  it('2.11.4 CLI present, bun missing: bun is not needed, so the reinstall choices show', async () => {
+    cliPresent = true;
+    detectedVariantId = 'amadeus';
+    detectedVersion = '2.11.4-1a.1.1.0';
+    frameworkVersion = '2.11.4';
+    bunState.installed = false;
+    const cmd = new SetupCommand(
+      makeRuleLoader({ configured: true, install: copilot }),
+      makeOutputChannel(),
+      async () => undefined
+    );
+
+    await cmd.execute();
+
+    expect(bunState.installs).toBe(0);
+    expect(warningButtons).toContain('Reinstall (overwrite)');
+  });
+
+  it('2.11.4 CLI on a workspace framework older than 2.11.4, bun missing: installs bun only', async () => {
+    cliPresent = true;
+    detectedVariantId = 'amadeus';
+    detectedVersion = '2.11.4-1a.1.1.0';
+    frameworkVersion = '2.10.0';
+    bunState.installed = false;
+    const cmd = new SetupCommand(
+      makeRuleLoader({ configured: true, install: copilot }),
+      makeOutputChannel(),
+      async () => undefined
+    );
+
+    await cmd.execute();
+
+    expect(bunState.installs).toBe(1);
     expect(calls).not.toContain('configureWorkspaceForVariant');
   });
 
@@ -722,9 +765,10 @@ describe('SetupCommand — set-up workspace, machine missing prerequisites', () 
 });
 
 describe('SetupCommand — installCli (Machine section)', () => {
-  it('CLI installed but bun missing: installs bun only', async () => {
+  it('CLI older than 2.11.4 installed but bun missing: installs bun only', async () => {
     cliPresent = true;
     detectedVariantId = 'amadeus';
+    detectedVersion = '2.10.0-1a.1.10.0';
     bunState.installed = false;
     const cmd = new SetupCommand(makeRuleLoader(), makeOutputChannel(), async () => undefined);
 
@@ -732,6 +776,19 @@ describe('SetupCommand — installCli (Machine section)', () => {
 
     expect(bunState.installs).toBe(1);
     expect(calls).not.toContain('launchAmadeusInstaller');
+  });
+
+  it('2.11.4 CLI installed, bun missing: installs nothing, as it needs no bun', async () => {
+    cliPresent = true;
+    detectedVariantId = 'amadeus';
+    detectedVersion = '2.11.4-1a.1.1.0';
+    bunState.installed = false;
+    const cmd = new SetupCommand(makeRuleLoader(), makeOutputChannel(), async () => undefined);
+
+    await cmd.installCli();
+
+    expect(bunState.installs).toBe(0);
+    expect(infos.some((m) => m.includes('already installed'))).toBe(true);
   });
 
   it('AWS CLI installed, bun missing: installs nothing, as AWS needs no bun', async () => {

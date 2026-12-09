@@ -62,11 +62,35 @@ describe('variants catalog', () => {
 });
 
 describe('variantNeedsBun', () => {
-  it('a native install (AWS) needs no bun; the other install methods do', () => {
+  it('a native install (AWS) never needs bun, whatever its version', () => {
     expect(variantNeedsBun(getVariant('aws'))).toBe(false);
-    expect(variantNeedsBun(getVariant('amadeus'))).toBe(true);
+    expect(variantNeedsBun(getVariant('aws'), '2.10.0')).toBe(false);
+  });
+
+  it('a CLI install needs bun only for a known version older than 2.11.4', () => {
+    const amadeus = getVariant('amadeus');
+    expect(variantNeedsBun(amadeus, '2.10.0-1a.1.10.0')).toBe(true);
+    expect(variantNeedsBun(amadeus, '2.11.3')).toBe(true);
+    expect(variantNeedsBun(amadeus, '2.11.4-1a.1.1.0')).toBe(false);
+    expect(variantNeedsBun(amadeus, '2.11.4')).toBe(false);
+    expect(variantNeedsBun(amadeus, '2.12.0')).toBe(false);
+  });
+
+  it('a CLI install with no known version needs no bun (its installer sets up a current release)', () => {
+    const amadeus = getVariant('amadeus');
+    expect(variantNeedsBun(amadeus)).toBe(false);
+    expect(variantNeedsBun(amadeus, null, undefined, 'unknown')).toBe(false);
+  });
+
+  it('an older workspace framework needs bun even with a current CLI', () => {
+    expect(variantNeedsBun(getVariant('amadeus'), '2.11.4-1a.1.1.0', '2.10.0')).toBe(true);
+    expect(variantNeedsBun(getVariant('amadeus'), '2.11.4-1a.1.1.0', '2.11.4')).toBe(false);
+  });
+
+  it('a copied AI-DLC (custom fork) always needs bun', () => {
     rulesSource = 'https://example.com/my/aidlc-fork';
-    expect(variantNeedsBun(getVariant('aws'))).toBe(true); // custom fork: bun tools
+    expect(variantNeedsBun(getVariant('aws'))).toBe(true);
+    expect(variantNeedsBun(getVariant('aws'), '2.12.0')).toBe(true);
   });
 });
 

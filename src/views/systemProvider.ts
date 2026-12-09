@@ -19,14 +19,15 @@ type HealthScope = 'machine' | 'workspace';
 
 /**
  * System view — two collapsible sections, then Analytics and Documentation:
- *   - Machine:   Git, bun, the installed `aidlc` CLI, and Machine Health
+ *   - Machine:   Git, bun (only when this AI-DLC needs it), the installed
+ *                `aidlc` CLI, and Machine Health
  *   - Workspace: Setup (harnesses), the AIDLC Framework version, Plugins, and Workspace Health
  * Every row is click-to-act:
  *   - Setup not done → click sets the workspace up
  *   - Git, bun and Installed CLI are status only (not clickable); a missing
- *     CLI, or bun when the variant needs it (an AWS native install does
- *     not), turns Machine Health into "Set Up My Machine", which installs
- *     them; a missing Git row has an inline install button
+ *     CLI, or bun when needed (not for an AWS native install, nor from
+ *     AI-DLC 2.11.4), turns Machine Health into "Set Up My Machine", which
+ *     installs them; a missing Git row has an inline install button
  *   - Health → click runs /aidlc --doctor; after a doctor run it shows the
  *              result and expands to the checks needing attention
  *   - Installed CLI → an inline "Update CLI" button when an update is available
@@ -160,9 +161,14 @@ export class SystemProvider implements vscode.TreeDataProvider<SystemItem> {
     return !!this.versionInfo?.cliAbsent && this.ruleLoader.variant?.installMethod !== 'git-clone-copy';
   }
 
-  /** Whether the variant needs bun: an AWS native install runs everything through the `aidlc` binary. */
+  /**
+   * Whether this AI-DLC needs bun (variantNeedsBun): never for an AWS native
+   * install, nor from AI-DLC 2.11.4, which runs everything through the `aidlc`
+   * binary. When it does not, the System view has no bun row at all.
+   */
   private get bunNeeded(): boolean {
-    return variantNeedsBun(this.ruleLoader.variant);
+    const cliVersion = this.versionInfo?.cliAbsent ? null : this.versionInfo?.currentVersion;
+    return variantNeedsBun(this.ruleLoader.variant, cliVersion, this.setupConfigured ? this.repoVersion : null);
   }
 
   /** No bun on this machine, for a variant that needs it. */
@@ -209,7 +215,12 @@ export class SystemProvider implements vscode.TreeDataProvider<SystemItem> {
       ];
     }
     if (context.startsWith('system-section-machine')) {
-      return [this.buildGitItem(), this.buildBunItem(), this.buildVersionItem(), this.buildHealthItem('machine')];
+      return [
+        this.buildGitItem(),
+        ...(this.bunNeeded ? [this.buildBunItem()] : []),
+        this.buildVersionItem(),
+        this.buildHealthItem('machine'),
+      ];
     }
     if (context.startsWith('system-section-workspace')) {
       return [
@@ -239,14 +250,15 @@ export class SystemProvider implements vscode.TreeDataProvider<SystemItem> {
     ].filter((m): m is string => m !== null);
     const item = new SystemItem(
       'Machine',
-      missing.length > 0 ? `Missing: ${missing.join(', ')}` : 'Git, bun, aidlc CLI',
+      missing.length > 0 ? `Missing: ${missing.join(', ')}` : this.bunNeeded ? 'Git, bun, aidlc CLI' : 'Git, aidlc CLI',
       new vscode.ThemeIcon('device-desktop'),
       this.cliMissing ? 'system-section-machine-cli-missing' : 'system-section-machine'
     );
     item.id = 'system-section-machine';
     item.collapsibleState = vscode.TreeItemCollapsibleState.Expanded;
     item.tooltip = new vscode.MarkdownString(
-      '**Machine**\n\nWhat AI-DLC needs on this machine, shared by every workspace: Git, the `aidlc` CLI and, for AI-DLC versions that run on it, bun.'
+      '**Machine**\n\nWhat AI-DLC needs on this machine, shared by every workspace: Git and the `aidlc` CLI' +
+      (this.bunNeeded ? ', and bun for this AI-DLC version.' : '.')
     );
     return item;
   }
@@ -471,23 +483,7 @@ export class SystemProvider implements vscode.TreeDataProvider<SystemItem> {
         'system-bun-ok'
       );
       item.tooltip = new vscode.MarkdownString(
-        `**bun v${this.bunVersion ?? 'unknown'}**\n\n` +
-        (this.bunNeeded
-          ? 'Required runtime for AIDLC hooks and tools. Installed and on PATH.'
-          : 'Installed and on PATH. This AI-DLC version runs its hooks and tools through the `aidlc` CLI and does not need it.')
-      );
-      return item;
-    }
-
-    if (!this.bunNeeded) {
-      const item = new SystemItem(
-        'bun',
-        'Not needed',
-        rowIcon('package', 'off'),
-        'system-bun-not-needed'
-      );
-      item.tooltip = new vscode.MarkdownString(
-        '**bun is not installed, and not needed.**\n\nThis AI-DLC version runs its hooks and tools through the `aidlc` CLI.'
+        `**bun v${this.bunVersion ?? 'unknown'}**\n\nRequired runtime for AIDLC hooks and tools. Installed and on PATH.`
       );
       return item;
     }

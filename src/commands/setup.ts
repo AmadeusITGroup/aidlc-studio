@@ -20,6 +20,7 @@ import {
   INSTALLER_TERMINAL_NAME,
 } from '../services/installCommands';
 import { detectCliPresence } from '../services/cliPresence';
+import { readRepoAidlcVersion } from '../services/repoVersionReader';
 import {
   engineDirIsFree,
   HARNESS_ENGINE_DIRS,
@@ -76,7 +77,7 @@ export class SetupCommand {
       // it) or the CLI: set the machine up only, never offer to reinstall the
       // workspace.
       if (isConfigured) {
-        const missing = await this.missingMachinePrerequisites(cliVariant ?? this.ruleLoader.variant, presence.present);
+        const missing = await this.missingMachinePrerequisites(cliVariant ?? this.ruleLoader.variant, presence);
         if (missing.length > 0) {
           this.outputChannel.appendLine(
             `AIDLC is already set up in this workspace; this machine is missing ${missing.join(' and ')}. ` +
@@ -221,7 +222,7 @@ export class SetupCommand {
     const presence = await detectCliPresence();
     if (presence.present) {
       const cliVariant = presence.variantId ? getVariant(presence.variantId) : this.ruleLoader.variant;
-      if ((await this.missingMachinePrerequisites(cliVariant, true)).length > 0) {
+      if ((await this.missingMachinePrerequisites(cliVariant, presence)).length > 0) {
         await this.installBunOnly();
         return;
       }
@@ -289,18 +290,33 @@ export class SetupCommand {
   }
 
   /**
-   * What this machine lacks to run the workspace's AIDLC: bun when the
-   * variant needs it (variantNeedsBun), and the CLI when the variant has one.
+   * What this machine lacks to run the workspace's AIDLC: bun when this AI-DLC
+   * needs it (variantNeedsBun: by the installed CLI and the workspace framework
+   * versions), and the CLI when the variant has one.
    */
-  private async missingMachinePrerequisites(variant: AidlcVariant, cliPresent: boolean): Promise<string[]> {
+  private async missingMachinePrerequisites(
+    variant: AidlcVariant,
+    cli: { present: boolean; version: string | null }
+  ): Promise<string[]> {
     const missing: string[] = [];
-    if (variantNeedsBun(variant) && !(await new BunInstaller(this.outputChannel).check()).installed) {
+    if (
+      variantNeedsBun(variant, cli.present ? cli.version : null, await this.workspaceFrameworkVersion()) &&
+      !(await new BunInstaller(this.outputChannel).check()).installed
+    ) {
       missing.push('bun');
     }
-    if (!cliPresent && this.ruleLoader.variant.installMethod !== 'git-clone-copy') {
+    if (!cli.present && this.ruleLoader.variant.installMethod !== 'git-clone-copy') {
       missing.push(CLI_PREREQUISITE);
     }
     return missing;
+  }
+
+  /** The AIDLC framework version of the set-up workspace; null when it has none. */
+  private async workspaceFrameworkVersion(): Promise<string | null> {
+    const workspaceUri = vscode.workspace.workspaceFolders?.[0]?.uri;
+    if (!workspaceUri) { return null; }
+    const { configured, install } = await this.ruleLoader.workspaceInstall();
+    return configured ? readRepoAidlcVersion(workspaceUri, install?.engineDir) : null;
   }
 
   /** Install the CLI when it is missing (an installer that needs bun brings it), else bun only. */

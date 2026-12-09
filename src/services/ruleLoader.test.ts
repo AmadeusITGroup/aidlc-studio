@@ -179,7 +179,7 @@ describe('launchAmadeusInstaller (README section 1, interactive terminal)', () =
   const winCmd =
     '$f = Join-Path $env:TEMP "install-aidlc.ps1"; ' +
     `curl.exe -fsSL ${installScriptUrl.windows} -o $f; ` +
-    'powershell -ExecutionPolicy Bypass -File $f; Remove-Item $f; ' +
+    'powershell -ExecutionPolicy Bypass -File $f -SkipBun; Remove-Item $f; ' +
     'if ($LASTEXITCODE -eq 0) { exit }';
 
   it('Windows: opens PowerShell and sends the exact download-then-run command, without child_process', async () => {
@@ -202,7 +202,7 @@ describe('launchAmadeusInstaller (README section 1, interactive terminal)', () =
       loader.setVariant(variant());
       await withPlatform(platform, () => { loader.launchAmadeusInstaller(); });
       expect(terminals[0].opts).toEqual({ name: 'AIDLC Installer', shellPath: '/bin/bash' });
-      expect(terminals[0].sent).toEqual([`bash <(curl -fsSL ${installScriptUrl.unix}) && exit`]);
+      expect(terminals[0].sent).toEqual([`bash <(curl -fsSL ${installScriptUrl.unix}) --skip-bun && exit`]);
     }
   });
 });
