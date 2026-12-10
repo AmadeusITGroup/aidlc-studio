@@ -63,10 +63,19 @@ export class DoctorCommand {
             for (const w of result.warnings) {
               this.outputChannel.appendLine(`  ⚠ ${w}`);
             }
+            vscode.window.showWarningMessage(
+              `AIDLC doctor: ${passCount} check(s) passed with ${result.warnings.length} warning(s). See output for details.`,
+              'Show Output'
+            ).then((action) => {
+              if (action === 'Show Output') {
+                this.outputChannel.show(true);
+              }
+            });
+          } else {
+            vscode.window.showInformationMessage(
+              `AIDLC doctor: all ${passCount} checks passed.`
+            );
           }
-          vscode.window.showInformationMessage(
-            `AIDLC doctor: all ${passCount} checks passed.`
-          );
         } else {
           this.outputChannel.appendLine(`✗ ${result.failures.length} failure(s):`);
           for (const f of result.failures) {

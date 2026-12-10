@@ -218,6 +218,11 @@ function activateInternal(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand('amadeus-aidlc.installCli', withFreshPath(() => setupCmd.installCli())),
     vscode.commands.registerCommand('amadeus-aidlc.doctor', withFreshPath(() => doctorCmd.execute())),
     vscode.commands.registerCommand('amadeus-aidlc.doctorExport', withFreshPath(() => doctorCmd.executeExport())),
+    vscode.commands.registerCommand('amadeus-aidlc.copyFix', async (fix?: string) => {
+      if (typeof fix !== 'string' || !fix.trim()) { return; }
+      await vscode.env.clipboard.writeText(fix);
+      vscode.window.showInformationMessage(`Copied fix to clipboard: ${fix}`);
+    }),
 
     // bun install
     vscode.commands.registerCommand('amadeus-aidlc.installBun', async () => {

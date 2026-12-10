@@ -6,8 +6,11 @@ let bunInstalled: boolean;
 const doctorModes: string[] = [];
 // Times BunInstaller.check ran.
 const bunChecks = { count: 0 };
-// Messages passed to vscode.window.showErrorMessage.
+// Messages passed to vscode.window.showErrorMessage / showWarningMessage / showInformationMessage.
 const errors: string[] = [];
+const warnings: string[] = [];
+const infos: string[] = [];
+let doctorResult: { passed: boolean; checks: Array<{ passed: boolean }>; failures: string[]; warnings: string[] };
 
 vi.mock('vscode', () => ({
   ProgressLocation: { Notification: 15 },
@@ -16,8 +19,8 @@ vi.mock('vscode', () => ({
   },
   window: {
     showErrorMessage: async (msg: string) => { errors.push(msg); return undefined; },
-    showWarningMessage: async () => undefined,
-    showInformationMessage: async () => undefined,
+    showWarningMessage: async (msg: string) => { warnings.push(msg); return undefined; },
+    showInformationMessage: async (msg: string) => { infos.push(msg); return undefined; },
     withProgress: async (_opts: unknown, task: () => Promise<unknown>) => task(),
   },
 }));
@@ -26,7 +29,7 @@ vi.mock('../services/aidlcCli', () => ({
   AidlcCli: class {
     async doctor(mode: string) {
       doctorModes.push(mode);
-      return { passed: true, checks: [], failures: [], warnings: [] };
+      return doctorResult;
     }
   },
 }));
@@ -51,6 +54,9 @@ beforeEach(() => {
   doctorModes.length = 0;
   bunChecks.count = 0;
   errors.length = 0;
+  warnings.length = 0;
+  infos.length = 0;
+  doctorResult = { passed: true, checks: [], failures: [], warnings: [] };
 });
 
 describe('DoctorCommand', () => {
@@ -73,5 +79,19 @@ describe('DoctorCommand', () => {
     await new DoctorCommand(loaderWith('bun-tool'), output).execute();
     expect(doctorModes).toEqual(['bun-tool']);
     expect(errors).toEqual([]);
+  });
+
+  it('surfaces warnings in a warning toast when doctor passes with warnings', async () => {
+    doctorResult = {
+      passed: true,
+      checks: [{ passed: true }, { passed: true }],
+      failures: [],
+      warnings: ['Stage graph is stale'],
+    };
+    await new DoctorCommand(loaderWith('native'), output).execute();
+    expect(warnings).toEqual([
+      'AIDLC doctor: 2 check(s) passed with 1 warning(s). See output for details.',
+    ]);
+    expect(infos).toEqual([]);
   });
 });

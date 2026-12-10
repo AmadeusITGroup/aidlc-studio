@@ -8,6 +8,7 @@ import {
   AIDLC_VARIANTS,
   AidlcHarness,
   AidlcVariant,
+  detectHostHarness,
   getVariant,
   HARNESS_LABELS,
   resolveHarness,
@@ -30,8 +31,17 @@ import {
   installsDisplayName,
 } from '../services/harnessLayout';
 
-/** Sets up this editor's harness beside the project's installed ones. */
-const ADD_EDITOR_HARNESS = "Add this editor's harness";
+/** Button label to add the host editor's harness beside installed ones. */
+function addHostHarnessLabel(variant: AidlcVariant | null): string {
+  if (variant?.supportedHarnesses?.length) {
+    const { harness, fellBack } = resolveHarness(variant);
+    if (!fellBack) {
+      return `Add ${HARNESS_LABELS[harness] ?? harness}`;
+    }
+  }
+  const host = detectHostHarness();
+  return `Add ${HARNESS_LABELS[host] ?? host}`;
+}
 
 const CLI_PREREQUISITE = 'the aidlc CLI';
 
@@ -98,6 +108,8 @@ export class SetupCommand {
         ? await this.hostHarnessVerdict(workspaceFolder.uri, cliVariant, installs)
         : 'unknown';
 
+      const addHostButton = addHostHarnessLabel(cliVariant ?? this.ruleLoader.variant);
+
       if (installs.length === 0) {
         if (cliVariant && !(await this.pickHarnessesForNewProject(cliVariant))) {
           return;
@@ -111,13 +123,13 @@ export class SetupCommand {
         const beside = !mismatch && cliVariant
           ? await this.harnessesToAddBeside(workspaceFolder.uri, cliVariant, installs)
           : [];
-        const addButtons = new Map(beside.map((harness) => [`Add ${HARNESS_LABELS[harness]}`, harness]));
+        const addButtons = new Map(beside.map((harness) => [`Add ${HARNESS_LABELS[harness] ?? harness}`, harness]));
         const summary = setUpFor
           ? `AIDLC is already installed in this workspace for ${setUpFor}. Reinstall keeps ${names}.`
           : 'AIDLC is already installed in this workspace.';
         const choice = await vscode.window.showWarningMessage(
           `${summary} What would you like to do?`,
-          ...(mismatch ? [ADD_EDITOR_HARNESS] : []),
+          ...(mismatch ? [addHostButton] : []),
           ...addButtons.keys(),
           'Reinstall (overwrite)',
           'Run Doctor Only',
@@ -128,7 +140,7 @@ export class SetupCommand {
           return;
         }
         const added = choice ? addButtons.get(choice) : undefined;
-        if (choice === ADD_EDITOR_HARNESS) {
+        if (choice === addHostButton) {
           this.configureOptions = { addHostHarness: true };
         } else if (added) {
           this.configureOptions = { harnesses: [added] };
@@ -140,10 +152,10 @@ export class SetupCommand {
         // this editor's harness when asked.
         const choice = await vscode.window.showWarningMessage(
           `This project is set up for ${setUpFor}. Setup keeps ${names}.`,
-          ADD_EDITOR_HARNESS,
+          addHostButton,
           `Keep ${names} only`
         );
-        if (choice === ADD_EDITOR_HARNESS) {
+        if (choice === addHostButton) {
           this.configureOptions = { addHostHarness: true };
         }
       }
@@ -459,14 +471,22 @@ export class SetupCommand {
       }
     );
 
-    if (closed) {
-      // Picks the installer's PATH changes up before looking for the CLI.
-      await this.onStatusChange();
-      if ((await detectCliPresence()).present) {
-        return true;
-      }
-      this.outputChannel.appendLine('The installer terminal closed, but no aidlc CLI was found.');
+    if (!closed) {
+      this.outputChannel.appendLine(
+        `Stopped waiting for the "${INSTALLER_TERMINAL_NAME}" terminal; the installer is still running in the background.`
+      );
+      vscode.window.showInformationMessage(
+        `Installer is still running in the "${INSTALLER_TERMINAL_NAME}" terminal. Studio will refresh automatically once it finishes.`
+      );
+      return false;
     }
+
+    // Picks the installer's PATH changes up before looking for the CLI.
+    await this.onStatusChange();
+    if ((await detectCliPresence()).present) {
+      return true;
+    }
+    this.outputChannel.appendLine('The installer terminal closed, but no aidlc CLI was found.');
     vscode.window.showWarningMessage(
       'No aidlc CLI found yet. When the installer has finished, run Set Up Workspace.',
       'Set Up Workspace'

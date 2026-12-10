@@ -62,6 +62,12 @@
         "icon": "$(export)"
       },
       {
+        "command": "amadeus-aidlc.copyFix",
+        "title": "Copy Fix Command",
+        "category": "AIDLC Studio",
+        "icon": "$(copy)"
+      },
+      {
         "command": "amadeus-aidlc.startWorkflow",
         "title": "/aidlc [description] — Start New Workflow",
         "category": "AIDLC Studio",
@@ -319,7 +325,7 @@
       "view/item/context": [
         {
           "command": "amadeus-aidlc.installCli",
-          "when": "view == amadeus-aidlc.system && viewItem == system-section-machine-cli-missing",
+          "when": "view == amadeus-aidlc.system && viewItem == system-section-machine",
           "group": "inline"
         },
         {
@@ -364,7 +370,7 @@
         },
         {
           "command": "amadeus-aidlc.updateWorkspace",
-          "when": "view == amadeus-aidlc.system && viewItem =~ /^system-repo-version(-na)?$/",
+          "when": "view == amadeus-aidlc.system && viewItem == system-repo-version",
           "group": "inline"
         },
         {
@@ -386,6 +392,10 @@
       "commandPalette": [
         {
           "command": "amadeus-aidlc.refreshViews",
+          "when": "false"
+        },
+        {
+          "command": "amadeus-aidlc.copyFix",
           "when": "false"
         },
         {

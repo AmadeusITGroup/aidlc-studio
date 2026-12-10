@@ -445,7 +445,7 @@ describe('SetupCommand — existing install', () => {
   it("adds this editor's harness beside the installed one when asked", async () => {
     cliPresent = true;
     detectedVariantId = 'aws';
-    warningChoice = "Add this editor's harness";
+    warningChoice = 'Add GitHub Copilot';
     const cmd = new SetupCommand(
       makeRuleLoader({ configured: true, install: { engineDir: '.kiro', harness: 'kiro-ide', productName: 'Kiro IDE' } }),
       makeOutputChannel(),
@@ -458,7 +458,7 @@ describe('SetupCommand — existing install', () => {
   it("adds this editor's harness to a partly set-up project when asked", async () => {
     cliPresent = true;
     detectedVariantId = 'aws';
-    warningChoice = "Add this editor's harness";
+    warningChoice = 'Add GitHub Copilot';
     const cmd = new SetupCommand(
       makeRuleLoader({ configured: false, install: { engineDir: '.kiro', harness: 'kiro', productName: 'Kiro CLI' } }),
       makeOutputChannel(),
@@ -470,7 +470,7 @@ describe('SetupCommand — existing install', () => {
 
   it("does not offer to add a harness when this editor's is installed beside another", async () => {
     cliPresent = true;
-    warningChoice = "Add this editor's harness";
+    warningChoice = 'Add GitHub Copilot';
     const cmd = new SetupCommand(
       makeRuleLoader({
         configured: true,
@@ -597,7 +597,7 @@ describe('SetupCommand — several harnesses, as the installed CLI allows', () =
     it("the CLI allows it: offers to add this editor's harness, as before", async () => {
       cliPresent = true;
       detectedVariantId = 'aws';
-      warningChoice = "Add this editor's harness";
+      warningChoice = 'Add GitHub Copilot';
       const cmd = new SetupCommand(
         makeRuleLoader({ configured: true, install: kiroIde, probe: { copilot: 'allowed' } }),
         makeOutputChannel(),

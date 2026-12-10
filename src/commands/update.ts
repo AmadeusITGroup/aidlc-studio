@@ -97,10 +97,10 @@ export class UpdateCommand {
       await this.updateChecker.updateCliBinary();
 
       vscode.window.showInformationMessage(
-        'AIDLC CLI updated. Run "Update Workspace" to refresh this project against the new CLI.',
-        'Update Workspace'
+        'AIDLC CLI updated. Run "Refresh Workspace" to refresh this project against the new CLI.',
+        'Refresh Workspace'
       ).then((choice) => {
-        if (choice === 'Update Workspace') {
+        if (choice === 'Refresh Workspace') {
           vscode.commands.executeCommand('amadeus-aidlc.updateWorkspace');
         }
       });
@@ -137,7 +137,7 @@ export class UpdateCommand {
       if (!state.cliPresent) {
         vscode.window.showWarningMessage(
           'No `aidlc` CLI is installed, so the workspace cannot be refreshed. ' +
-          'Install the CLI (run Setup or Update CLI) first.'
+          'Run Set Up My Machine or Set Up AIDLC Workspace first.'
         );
         return;
       }
@@ -166,7 +166,14 @@ export class UpdateCommand {
         () => this.ruleLoader.previewWorkspaceUpdate(workspaceFolder.uri)
       );
 
-      const report = (preview.output || 'No changes reported.').trim();
+      const trimmedOutput = preview.output.trim();
+      if (!trimmedOutput && !preview.conflict) {
+        vscode.window.showInformationMessage('Workspace is already up to date.');
+        this.outputChannel.appendLine('No changes reported — workspace is already up to date.');
+        return;
+      }
+
+      const report = trimmedOutput || 'No changes reported.';
       const MAX_DETAIL = 1500;
       const detail = [
         report.length > MAX_DETAIL

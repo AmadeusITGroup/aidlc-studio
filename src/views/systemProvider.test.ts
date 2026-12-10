@@ -142,7 +142,7 @@ describe('SystemProvider sections', () => {
     const provider = await loaded();
     const machine = await child(provider, undefined, 'Machine');
     expect(machine.description).toBe('Missing: bun, aidlc CLI');
-    expect(machine.contextValue).toBe('system-section-machine-cli-missing');
+    expect(machine.contextValue).toBe('system-section-machine');
     expect(await labels(provider, machine)).toEqual(['Git', 'bun', 'Installed CLI', 'Set Up My Machine']);
     for (const status of ['Git', 'bun', 'Installed CLI']) {
       expect((await child(provider, machine, status)).command).toBeUndefined();
@@ -169,11 +169,15 @@ describe('SystemProvider sections', () => {
     expect(contexts.get('amadeus-aidlc.workspaceConfigured')).toBe(true);
   });
 
-  it('only bun missing: Set Up My Machine installs bun', async () => {
+  it('only bun missing: Machine header gets the setup button and Set Up My Machine uses installCli', async () => {
     bun = false;
     const provider = await loaded();
     const machine = await child(provider, undefined, 'Machine');
-    expect((await child(provider, machine, 'Set Up My Machine')).command?.command).toBe('amadeus-aidlc.installBun');
+    expect(machine.contextValue).toBe('system-section-machine');
+    for (const status of ['Git', 'bun', 'Installed CLI']) {
+      expect((await child(provider, machine, status)).command).toBeUndefined();
+    }
+    expect((await child(provider, machine, 'Set Up My Machine')).command?.command).toBe('amadeus-aidlc.installCli');
   });
 
   it('everything present: setup is done', async () => {
@@ -212,7 +216,8 @@ describe('SystemProvider sections', () => {
     const machine = await child(provider, undefined, 'Machine');
     expect(machine.description).toBe('Missing: bun');
     expect(await labels(provider, machine)).toEqual(['Git', 'bun', 'Installed CLI', 'Set Up My Machine']);
-    expect((await child(provider, machine, 'Set Up My Machine')).command?.command).toBe('amadeus-aidlc.installBun');
+    expect(machine.contextValue).toBe('system-section-machine');
+    expect((await child(provider, machine, 'Set Up My Machine')).command?.command).toBe('amadeus-aidlc.installCli');
   });
 
   it('a native install (AWS) without bun or the CLI: Set Up My Machine installs the CLI only', async () => {
@@ -309,17 +314,17 @@ describe('SystemProvider sections', () => {
     expect(machineIcon).not.toBe(workspaceIcon);
   });
 
-  it('a set-up workspace: Setup and AIDLC Framework show status only', async () => {
+  it('a set-up workspace: Setup, AIDLC Framework, Plugins (none), and Workspace Health have no click command', async () => {
     const provider = await loaded();
     const workspace = await child(provider, undefined, 'Workspace');
-    for (const status of ['Setup', 'AIDLC Framework', 'Workspace Health']) {
+    for (const status of ['Setup', 'AIDLC Framework', 'Plugins', 'Workspace Health']) {
       expect((await child(provider, workspace, status)).command).toBeUndefined();
     }
   });
 
-  it('doctor machine checks show under Machine Health', async () => {
+  it('doctor machine checks show under Machine Health and wire click-to-copy when a fix is present', async () => {
     doctor([
-      { pass: false, label: 'Runtime hook PATH', section: 'machine' },
+      { pass: false, label: 'Runtime hook PATH', fix: 'aidlc config runtime', section: 'machine' },
       { pass: false, severity: 'warn', label: 'Stage graph', section: 'framework' },
     ], 1);
     const provider = await loaded();
@@ -328,8 +333,15 @@ describe('SystemProvider sections', () => {
     const machineHealth = await child(provider, machine, 'Machine Health');
     expect(machineHealth.contextValue).toBe('system-health-machine-fail');
     expect(await labels(provider, machineHealth)).toEqual(['Runtime hook PATH']);
+    const fixRow = await child(provider, machineHealth, 'Runtime hook PATH');
+    expect(fixRow.command).toEqual({
+      command: 'amadeus-aidlc.copyFix',
+      title: 'Copy Fix Command',
+      arguments: ['aidlc config runtime'],
+    });
     const workspaceHealth = await child(provider, workspace, 'Workspace Health');
     expect(workspaceHealth.contextValue).toBe('system-health-workspace-warn');
     expect(await labels(provider, workspaceHealth)).toEqual(['Stage graph']);
+    expect((await child(provider, workspaceHealth, 'Stage graph')).command).toBeUndefined();
   });
 });

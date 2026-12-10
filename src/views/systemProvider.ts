@@ -251,7 +251,7 @@ export class SystemProvider implements vscode.TreeDataProvider<SystemItem> {
       'Machine',
       missing.length > 0 ? `Missing: ${missing.join(', ')}` : this.bunNeeded ? 'Git, bun, aidlc CLI' : 'Git, aidlc CLI',
       new vscode.ThemeIcon('device-desktop'),
-      this.cliMissing ? 'system-section-machine-cli-missing' : 'system-section-machine'
+      'system-section-machine'
     );
     item.id = 'system-section-machine';
     item.collapsibleState = vscode.TreeItemCollapsibleState.Expanded;
@@ -315,7 +315,6 @@ export class SystemProvider implements vscode.TreeDataProvider<SystemItem> {
       item.tooltip = new vscode.MarkdownString(
         '**No plugins installed.**\n\nThis workspace runs the base AI-DLC framework only.\n\n*Run `/aidlc --doctor` for the framework\'s own view.*'
       );
-      item.command = { command: 'amadeus-aidlc.doctor', title: 'Run Health Check' };
       return item;
     }
 
@@ -643,9 +642,7 @@ export class SystemProvider implements vscode.TreeDataProvider<SystemItem> {
     item.tooltip = new vscode.MarkdownString(
       '**This machine is missing a prerequisite.**\n\n*Click to install what is missing. The workspace is left as is.*'
     );
-    item.command = this.cliMissing
-      ? { command: 'amadeus-aidlc.installCli', title: 'Set Up My Machine' }
-      : { command: 'amadeus-aidlc.installBun', title: 'Install bun' };
+    item.command = { command: 'amadeus-aidlc.installCli', title: 'Set Up My Machine' };
     return item;
   }
 
@@ -696,6 +693,12 @@ export class SystemProvider implements vscode.TreeDataProvider<SystemItem> {
       if (check.fix) {
         tooltip.appendMarkdown('\n\n**Fix:** ');
         tooltip.appendText(check.fix);
+        tooltip.appendMarkdown('\n\n*Click to copy the fix command.*');
+        child.command = {
+          command: 'amadeus-aidlc.copyFix',
+          title: 'Copy Fix Command',
+          arguments: [check.fix],
+        };
       }
       child.tooltip = tooltip;
       children.push(child);
@@ -841,7 +844,7 @@ export class SystemProvider implements vscode.TreeDataProvider<SystemItem> {
       'system-repo-version-na'
     );
     item.tooltip = new vscode.MarkdownString(
-      '**No repo framework-rules version.**\n\nThis repo has no readable `' + this.versionFilePath() + '` (`AIDLC_VERSION` constant). This is distinct from the installed CLI in the Machine section.\n\nTo configure this workspace with the installed CLI (`aidlc config`), use the button on this row.'
+      '**No repo framework-rules version.**\n\nThis repo has no readable `' + this.versionFilePath() + '` (`AIDLC_VERSION` constant). This is distinct from the installed CLI in the Machine section.\n\nRun **Set Up AIDLC Workspace** from the Setup row above to configure this workspace.'
     );
     return item;
   }
