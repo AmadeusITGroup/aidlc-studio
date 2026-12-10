@@ -128,7 +128,7 @@ describe('buildAmadeusInstallerTerminal (README section 1)', () => {
     expect(t.command).toBe(
       '$f = Join-Path $env:TEMP "install-aidlc.ps1"; ' +
         `curl.exe -fsSL ${urls.windows} -o $f; ` +
-        'powershell -ExecutionPolicy Bypass -File $f -SkipBun; Remove-Item $f'
+        'powershell -ExecutionPolicy Bypass -File $f; Remove-Item $f'
     );
   });
 
@@ -136,14 +136,20 @@ describe('buildAmadeusInstallerTerminal (README section 1)', () => {
     for (const platform of ['darwin', 'linux'] as const) {
       const t = buildAmadeusInstallerTerminal(platform, urls);
       expect(t.shellPath).toBe('/bin/bash');
-      expect(t.command).toBe(`bash <(curl -fsSL ${urls.unix}) --skip-bun`);
+      expect(t.command).toBe(`bash <(curl -fsSL ${urls.unix})`);
     }
   });
 
-  it('never uses irm|iex, -File <url>, curl | sh, preview, or a skip flag other than the bun one', () => {
+  it('never uses irm|iex, -File <url>, curl | sh, skip flags or preview', () => {
     for (const platform of ['win32', 'darwin', 'linux'] as const) {
       const { command } = buildAmadeusInstallerTerminal(platform, urls);
-      expect(command).not.toMatch(/\birm\b|\biex\b|\| sh|-File https?:|preview|-Preview/i);
+      expect(command).not.toMatch(/\birm\b|\biex\b|\| sh|-File https?:|skip-|-Skip|preview|-Preview/i);
+    }
+  });
+
+  it('skipBun adds only the bun skip flag (for when bun is no longer needed)', () => {
+    for (const platform of ['win32', 'darwin', 'linux'] as const) {
+      const { command } = buildAmadeusInstallerTerminal(platform, urls, { skipBun: true });
       expect(command.match(/--skip-[a-z]+|-Skip[A-Za-z]+/g)).toEqual([platform === 'win32' ? '-SkipBun' : '--skip-bun']);
     }
   });

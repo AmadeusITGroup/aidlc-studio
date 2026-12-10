@@ -157,11 +157,14 @@ export const AIDLC_VARIANTS: AidlcVariant[] = [
 export const DEFAULT_VARIANT_ID = 'aws';
 
 /**
- * The first core release whose installed CLI runs every hook, tool and sensor
- * through the `aidlc` binary, so neither the machine nor the project needs bun
- * (its doctor reports bun as not required). Only the leading `X.Y.Z` counts.
+ * The first release from which a CLI install (amadeus-cli) needs no bun; null
+ * while every release still does. ON HOLD: from core 2.11.4 the `aidlc` CLI runs
+ * its hooks, tools and sensors itself, but a plugin shipped with that variant
+ * still runs a bun script in build-and-test (its SDL scan). Set this to the
+ * first release without that script once the fix is merged upstream. Only the
+ * leading `X.Y.Z` counts.
  */
-export const BUN_NOT_NEEDED_FROM = '2.11.4';
+export const BUN_NOT_NEEDED_FROM: string | null = null;
 
 /**
  * Whether a variant needs bun on the machine, given the AI-DLC versions in use
@@ -169,9 +172,9 @@ export const BUN_NOT_NEEDED_FROM = '2.11.4';
  * - A native install (AWS) never calls bun.
  * - A copied AI-DLC (git-clone-copy, repo-installer) runs its hooks and tools
  *   on bun.
- * - A CLI install (amadeus-cli) needs it only when a known version is older
- *   than BUN_NOT_NEEDED_FROM. With no known version there is no CLI yet: its
- *   installer installs a current release, which needs no bun.
+ * - A CLI install (amadeus-cli) needs it while BUN_NOT_NEEDED_FROM is null;
+ *   then only when a known version is older than it. With no known version
+ *   there is no CLI yet: its installer installs a current release.
  */
 export function variantNeedsBun(
   variant: Pick<AidlcVariant, 'installMethod'>,
@@ -179,7 +182,9 @@ export function variantNeedsBun(
 ): boolean {
   if (variant.installMethod === 'native-installer') { return false; }
   if (variant.installMethod !== 'amadeus-cli') { return true; }
-  return versions.some((v) => !!v && /\d+\.\d+\.\d+/.test(v) && compareSemver(v, BUN_NOT_NEEDED_FROM) < 0);
+  const from = BUN_NOT_NEEDED_FROM;
+  if (from === null) { return true; }
+  return versions.some((v) => !!v && /\d+\.\d+\.\d+/.test(v) && compareSemver(v, from) < 0);
 }
 
 /**

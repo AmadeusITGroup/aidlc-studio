@@ -122,7 +122,7 @@ export class DocsPanel {
   <h3>1. Initial Setup</h3>
   <p>Look at the <strong>System</strong> panel in the sidebar. If Setup in its Workspace section shows "Not set up", click it. The extension will:</p>
   <ol>
-    <li>Install <code>bun</code> (JavaScript runtime for AIDLC hooks) if missing, for AI-DLC versions that run on it (not the AWS native install, nor AI-DLC 2.11.4 and later)</li>
+    <li>Install <code>bun</code> (JavaScript runtime for AIDLC hooks) if missing, for AI-DLC versions that run on it (the AWS native install does not)</li>
     <li>Install the AI-DLC framework for your chosen variant</li>
     <li>Copy the framework into your workspace (<code>aidlc/</code> plus <code>.kiro/</code> for Kiro, or <code>.github/</code> and <code>.aidlc/</code> for GitHub Copilot)</li>
     <li>Run <code>/aidlc --doctor</code> to verify everything works</li>

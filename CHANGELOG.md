@@ -63,11 +63,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   tool AI-DLC runs are added.
 - The AWS install no longer installs bun: its native installer and the
   projects it sets up run without it.
-- From AI-DLC 2.11.4 the installed `aidlc` CLI runs every hook and tool
-  itself, so bun is not needed there either: the machine installer Studio
-  launches skips it (`--skip-bun`, `-SkipBun`), and Setup and Set Up My
-  Machine no longer ask for it. bun is still needed for an older installed
-  CLI or workspace framework, and for a copied AI-DLC.
+- Whether bun is needed can depend on the AI-DLC version (installed CLI and
+  workspace framework). Every CLI release still needs it for now, so this is
+  not enabled yet.
 - The System view shows the bun row only when this AI-DLC needs bun,
   instead of a "Not needed" row.
 - Switching intent from Studio runs `aidlc engine intent switch` when the

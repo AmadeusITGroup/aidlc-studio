@@ -25,8 +25,7 @@ type HealthScope = 'machine' | 'workspace';
  * Every row is click-to-act:
  *   - Setup not done → click sets the workspace up
  *   - Git, bun and Installed CLI are status only (not clickable); a missing
- *     CLI, or bun when needed (not for an AWS native install, nor from
- *     AI-DLC 2.11.4), turns Machine Health into "Set Up My Machine", which
+ *     CLI, or bun when needed (not for an AWS native install), turns Machine Health into "Set Up My Machine", which
  *     installs them; a missing Git row has an inline install button
  *   - Health → click runs /aidlc --doctor; after a doctor run it shows the
  *              result and expands to the checks needing attention
@@ -162,9 +161,9 @@ export class SystemProvider implements vscode.TreeDataProvider<SystemItem> {
   }
 
   /**
-   * Whether this AI-DLC needs bun (variantNeedsBun): never for an AWS native
-   * install, nor from AI-DLC 2.11.4, which runs everything through the `aidlc`
-   * binary. When it does not, the System view has no bun row at all.
+   * Whether this AI-DLC needs bun (variantNeedsBun, which reads the installed
+   * CLI and workspace framework versions): never for an AWS native install.
+   * When it does not, the System view has no bun row at all.
    */
   private get bunNeeded(): boolean {
     const cliVersion = this.versionInfo?.cliAbsent ? null : this.versionInfo?.currentVersion;

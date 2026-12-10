@@ -78,15 +78,16 @@ export interface InstallerTerminal {
  *  - macOS / Linux: `bash <(curl -fsSL <url>)`. Process substitution needs
  *    bash, so the terminal is bash (not sh).
  *
- * The only skip flag is bun's (`--skip-bun`, `-SkipBun`): the installer sets
- * up the latest release, and from AI-DLC 2.11.4 (BUN_NOT_NEEDED_FROM) the
- * installed `aidlc` CLI runs every hook and tool itself. A bun already on the
- * machine is left as is. No `--preview`, and the interactive terminal lets the
- * installer's credentials prompt work.
+ * No skip flags by default: the README base command has none. `skipBun` adds
+ * `--skip-bun` / `-SkipBun`, for when the release it installs needs no bun
+ * (BUN_NOT_NEEDED_FROM in variants.ts; on hold, so no caller sets it yet).
+ * No `--preview`, and the interactive terminal lets the installer's
+ * credentials prompt work.
  */
 export function buildAmadeusInstallerTerminal(
   platform: NodeJS.Platform,
-  urls: { unix: string; windows: string }
+  urls: { unix: string; windows: string },
+  options: { skipBun?: boolean } = {}
 ): InstallerTerminal {
   if (platform === 'win32') {
     return {
@@ -94,13 +95,13 @@ export function buildAmadeusInstallerTerminal(
       command:
         '$f = Join-Path $env:TEMP "install-aidlc.ps1"; ' +
         `curl.exe -fsSL ${urls.windows} -o $f; ` +
-        'powershell -ExecutionPolicy Bypass -File $f -SkipBun; ' +
+        `powershell -ExecutionPolicy Bypass -File $f${options.skipBun ? ' -SkipBun' : ''}; ` +
         'Remove-Item $f',
     };
   }
   return {
     shellPath: '/bin/bash',
-    command: `bash <(curl -fsSL ${urls.unix}) --skip-bun`,
+    command: `bash <(curl -fsSL ${urls.unix})${options.skipBun ? ' --skip-bun' : ''}`,
   };
 }
 

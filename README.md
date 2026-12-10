@@ -26,7 +26,7 @@ AIDLC Studio is **read-only** over the AI-DLC framework. It reads the files the 
 
 - Kiro IDE, or VS Code 1.85+
 - Internet access for the initial setup (downloads the framework)
-- `bun`, for AI-DLC versions that run on it (not the AWS native install, nor AI-DLC 2.11.4 and later) — the extension installs it for you if missing and configures PATH for Kiro's shells
+- `bun`, for AI-DLC versions that run on it (the AWS native install does not) — the extension installs it for you if missing and configures PATH for Kiro's shells
 
 ### Install the extension
 

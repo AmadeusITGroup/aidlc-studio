@@ -6,6 +6,7 @@ import {
   getDefaultVariant,
   getVariant,
   resolveHarness,
+  BUN_NOT_NEEDED_FROM,
   variantNeedsBun,
 } from './variants';
 
@@ -67,24 +68,12 @@ describe('variantNeedsBun', () => {
     expect(variantNeedsBun(getVariant('aws'), '2.10.0')).toBe(false);
   });
 
-  it('a CLI install needs bun only for a known version older than 2.11.4', () => {
+  it('on hold: a CLI install needs bun whatever its version', () => {
+    expect(BUN_NOT_NEEDED_FROM).toBeNull();
     const amadeus = getVariant('amadeus');
-    expect(variantNeedsBun(amadeus, '2.10.0-1a.1.10.0')).toBe(true);
-    expect(variantNeedsBun(amadeus, '2.11.3')).toBe(true);
-    expect(variantNeedsBun(amadeus, '2.11.4-1a.1.1.0')).toBe(false);
-    expect(variantNeedsBun(amadeus, '2.11.4')).toBe(false);
-    expect(variantNeedsBun(amadeus, '2.12.0')).toBe(false);
-  });
-
-  it('a CLI install with no known version needs no bun (its installer sets up a current release)', () => {
-    const amadeus = getVariant('amadeus');
-    expect(variantNeedsBun(amadeus)).toBe(false);
-    expect(variantNeedsBun(amadeus, null, undefined, 'unknown')).toBe(false);
-  });
-
-  it('an older workspace framework needs bun even with a current CLI', () => {
-    expect(variantNeedsBun(getVariant('amadeus'), '2.11.4-1a.1.1.0', '2.10.0')).toBe(true);
-    expect(variantNeedsBun(getVariant('amadeus'), '2.11.4-1a.1.1.0', '2.11.4')).toBe(false);
+    for (const versions of [[], ['2.10.0-1a.1.10.0'], ['2.11.4-1a.1.1.0', '2.11.4'], ['2.12.0']]) {
+      expect(variantNeedsBun(amadeus, ...versions)).toBe(true);
+    }
   });
 
   it('a copied AI-DLC (custom fork) always needs bun', () => {

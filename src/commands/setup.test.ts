@@ -697,7 +697,7 @@ describe('SetupCommand — set-up workspace, machine missing prerequisites', () 
     expect(calls).not.toContain('configureWorkspaceForVariant');
   });
 
-  it('2.11.4 CLI present, bun missing: bun is not needed, so the reinstall choices show', async () => {
+  it('2.11.4 CLI present, bun missing: bun is still needed while the bun-free release is on hold', async () => {
     cliPresent = true;
     detectedVariantId = 'amadeus';
     detectedVersion = '2.11.4-1a.1.1.0';
@@ -711,8 +711,8 @@ describe('SetupCommand — set-up workspace, machine missing prerequisites', () 
 
     await cmd.execute();
 
-    expect(bunState.installs).toBe(0);
-    expect(warningButtons).toContain('Reinstall (overwrite)');
+    expect(bunState.installs).toBe(1);
+    expect(calls).not.toContain('configureWorkspaceForVariant');
   });
 
   it('2.11.4 CLI on a workspace framework older than 2.11.4, bun missing: installs bun only', async () => {
@@ -778,7 +778,7 @@ describe('SetupCommand — installCli (Machine section)', () => {
     expect(calls).not.toContain('launchAmadeusInstaller');
   });
 
-  it('2.11.4 CLI installed, bun missing: installs nothing, as it needs no bun', async () => {
+  it('2.11.4 CLI installed, bun missing: installs bun only, while the bun-free release is on hold', async () => {
     cliPresent = true;
     detectedVariantId = 'amadeus';
     detectedVersion = '2.11.4-1a.1.1.0';
@@ -787,8 +787,8 @@ describe('SetupCommand — installCli (Machine section)', () => {
 
     await cmd.installCli();
 
-    expect(bunState.installs).toBe(0);
-    expect(infos.some((m) => m.includes('already installed'))).toBe(true);
+    expect(bunState.installs).toBe(1);
+    expect(calls).not.toContain('launchAmadeusInstaller');
   });
 
   it('AWS CLI installed, bun missing: installs nothing, as AWS needs no bun', async () => {
