@@ -276,7 +276,7 @@ describe('readers follow the installed harness', () => {
     const result = await new AidlcCli(out, ws).doctor('native');
     expect(result.passed).toBe(true);
     expect(execCalls).toHaveLength(1);
-    expect(execCalls[0]).toMatch(/aidlc"? "doctor" "--json"$/);
+    expect(execCalls[0]).toMatch(/aidlc(\.exe|\.cmd)?"? "doctor" "--json"$/);
     expect(execCalls[0]).not.toContain('aidlc-utility.ts');
   });
 

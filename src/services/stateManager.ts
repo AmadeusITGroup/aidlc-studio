@@ -10,8 +10,15 @@ import { StateParser } from './stateParser';
 
 const execAsync = promisify(exec);
 
-/** Quotes one shell argument (intent slugs are plain names, but never trust that). */
-const quoteArg = (value: string) => `"${value.replace(/(["\\$`])/g, '\\$1')}"`;
+/**
+ * Quotes one shell argument (intent slugs are plain names, but never trust that).
+ * cmd.exe has no backslash escape, so a Windows path keeps its backslashes and
+ * a quote is doubled.
+ */
+const quoteArg = (value: string, platform: NodeJS.Platform = process.platform) =>
+  platform === 'win32'
+    ? `"${value.replace(/"/g, '""')}"`
+    : `"${value.replace(/(["\\$`])/g, '\\$1')}"`;
 
 /**
  * The command that switches to intent `slug`. An installed `aidlc` CLI runs it
@@ -31,15 +38,17 @@ export async function intentSwitchCommand(
   } = {}
 ): Promise<string> {
   const cliPresent = deps.cliPresent ?? (async () => (await detectCliPresence()).present);
+  const platform = deps.platform ?? process.platform;
+  const quote = (value: string) => quoteArg(value, platform);
   if (await cliPresent()) {
     const fileExists = deps.fileExists ?? fs.existsSync;
     const home = deps.home ?? process.env.USERPROFILE ?? process.env.HOME ?? '';
-    const bin = aidlcBinaryCandidates(deps.platform ?? process.platform, home).find((candidate) => fileExists(candidate));
-    return `${bin ? quoteArg(bin) : 'aidlc'} engine intent switch ${quoteArg(slug)}`;
+    const bin = aidlcBinaryCandidates(platform, home).find((candidate) => fileExists(candidate));
+    return `${bin ? quote(bin) : 'aidlc'} engine intent switch ${quote(slug)}`;
   }
   const engineDir = await resolveEngineDir(workspaceUri);
   const toolPath = vscode.Uri.joinPath(workspaceUri, engineDir, 'tools', 'aidlc-utility.ts').fsPath;
-  return `bun ${quoteArg(toolPath)} intent ${quoteArg(slug)}`;
+  return `bun ${quote(toolPath)} intent ${quote(slug)}`;
 }
 
 export interface ValidationResult {

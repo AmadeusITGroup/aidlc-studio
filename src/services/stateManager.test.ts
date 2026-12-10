@@ -50,7 +50,19 @@ describe('intentSwitchCommand', () => {
     const command = await intentSwitchCommand(ws, 'x"; rm -rf ~; "', {
       cliPresent: async () => true,
       fileExists: () => false,
+      platform: 'linux',
     });
     expect(command).toBe('aidlc engine intent switch "x\\"; rm -rf ~; \\""');
+  });
+
+  it('on Windows: keeps the backslashes of the install path and doubles a quote for cmd.exe', async () => {
+    const bin = 'C:\\Users\\u\\AppData\\Local\\aidlc\\bin\\aidlc.exe';
+    const command = await intentSwitchCommand(ws, 'x" & calc & "', {
+      cliPresent: async () => true,
+      fileExists: (p) => p === bin,
+      platform: 'win32',
+      home: 'C:\\Users\\u',
+    });
+    expect(command).toBe(`"${bin}" engine intent switch "x"" & calc & """`);
   });
 });

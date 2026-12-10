@@ -129,13 +129,12 @@ export class Shell {
     options: { cwd?: string; timeout?: number; env?: NodeJS.ProcessEnv } = {}
   ): Promise<ShellResult> {
     return new Promise((resolve, reject) => {
-      // On Windows, spawn via cmd.exe so the command string is interpreted
-      // identically to child_process.exec (handles powershell one-liners, etc.)
-      const [shell, shellFlag] = this.isWindows
-        ? ['cmd.exe', '/c']
-        : ['/bin/sh', '-c'];
-
-      const child = spawn(shell, [shellFlag, command], {
+      // `shell` runs the command string as child_process.exec does. On Windows
+      // that is `cmd.exe /d /s /c "<command>"` with the command passed verbatim:
+      // spawning cmd.exe with the command as an argument would escape its quotes
+      // (`"` becomes `\"`) and break powershell one-liners.
+      const child = spawn(command, {
+        shell: this.isWindows ? true : '/bin/sh',
         cwd: options.cwd,
         env: { ...process.env, ...(options.env ?? {}) },
         windowsHide: true,
