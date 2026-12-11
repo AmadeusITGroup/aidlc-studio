@@ -6,12 +6,15 @@ import {
   getDefaultVariant,
   getVariant,
   resolveHarness,
+  BUN_NOT_NEEDED_FROM,
+  variantNeedsBun,
 } from './variants';
 
 // Mutable store for the mocked rulesSource setting.
 let rulesSource = '';
 
 vi.mock('vscode', () => ({
+  env: { appName: 'Visual Studio Code', uriScheme: 'vscode' },
   workspace: {
     getConfiguration: () => ({
       get: (_key: string, fallback: string) => (rulesSource === '' ? fallback : rulesSource),
@@ -56,6 +59,27 @@ describe('variants catalog', () => {
     // variants, so there is no longer an Artifactory feed field on the variant.
     expect((amadeus as unknown as { artifactory?: unknown }).artifactory).toBeUndefined();
     expect(amadeus?.repoUrl).toMatch(/^https?:\/\//);
+  });
+});
+
+describe('variantNeedsBun', () => {
+  it('a native install (AWS) never needs bun, whatever its version', () => {
+    expect(variantNeedsBun(getVariant('aws'))).toBe(false);
+    expect(variantNeedsBun(getVariant('aws'), '2.10.0')).toBe(false);
+  });
+
+  it('on hold: a CLI install needs bun whatever its version', () => {
+    expect(BUN_NOT_NEEDED_FROM).toBeNull();
+    const amadeus = getVariant('amadeus');
+    for (const versions of [[], ['2.10.0-1a.1.10.0'], ['2.11.4-1a.1.1.0', '2.11.4'], ['2.12.0']]) {
+      expect(variantNeedsBun(amadeus, ...versions)).toBe(true);
+    }
+  });
+
+  it('a copied AI-DLC (custom fork) always needs bun', () => {
+    rulesSource = 'https://example.com/my/aidlc-fork';
+    expect(variantNeedsBun(getVariant('aws'))).toBe(true);
+    expect(variantNeedsBun(getVariant('aws'), '2.12.0')).toBe(true);
   });
 });
 
@@ -108,6 +132,17 @@ describe('detectHostHarness', () => {
     expect(detectHostHarness('KIRO IDE')).toBe('kiro-ide');
   });
 
+  it('selects copilot for VS Code Insiders and OSS builds (appName + uriScheme)', () => {
+    expect(detectHostHarness('Visual Studio Code - Insiders', 'vscode-insiders')).toBe('copilot');
+    expect(detectHostHarness('Code - OSS', 'code-oss')).toBe('copilot');
+    expect(detectHostHarness('VSCodium', 'vscodium')).toBe('copilot');
+  });
+
+  it("selects kiro-ide when only Kiro's uriScheme names it", () => {
+    expect(detectHostHarness('Some Kiro Build', 'kiro')).toBe('kiro-ide');
+    expect(detectHostHarness('Unknown', 'kiro')).toBe('kiro-ide');
+  });
+
   it('defaults to copilot for any other host', () => {
     expect(detectHostHarness('Some Other Editor')).toBe('copilot');
     expect(detectHostHarness('')).toBe('copilot');
@@ -124,6 +159,13 @@ describe('resolveHarness', () => {
 
   it('AWS in VS Code installs copilot (supported, no fallback)', () => {
     expect(resolveHarness(aws, 'Visual Studio Code')).toEqual({ harness: 'copilot', fellBack: false });
+  });
+
+  it('AWS and Amadeus in VS Code Insiders install copilot (no fallback)', () => {
+    for (const v of [aws, amadeus]) {
+      expect(resolveHarness(v, 'Visual Studio Code - Insiders', 'vscode-insiders'))
+        .toEqual({ harness: 'copilot', fellBack: false });
+    }
   });
 
   it('Amadeus in Kiro installs kiro-ide (supported, no fallback)', () => {

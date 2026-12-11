@@ -1,4 +1,5 @@
 import * as vscode from 'vscode';
+import { resolveEngineDir } from './harnessLayout';
 
 export interface GraphNode {
   slug: string;
@@ -37,7 +38,8 @@ export class GraphDataCollector {
 
   async collect(workspaceUri: vscode.Uri): Promise<GraphData | null> {
     // Read stage-graph.json for structure/dependencies
-    const stageGraphUri = vscode.Uri.joinPath(workspaceUri, '.kiro', 'tools', 'data', 'stage-graph.json');
+    const engineDir = await resolveEngineDir(workspaceUri);
+    const stageGraphUri = vscode.Uri.joinPath(workspaceUri, engineDir, 'tools', 'data', 'stage-graph.json');
     let stageGraph: StageGraphEntry[] = [];
     try {
       const content = await vscode.workspace.fs.readFile(stageGraphUri);

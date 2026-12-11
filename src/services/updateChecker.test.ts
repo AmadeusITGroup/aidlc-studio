@@ -107,7 +107,7 @@ describe('UpdateChecker — CLI-first update check (`aidlc update --check`)', ()
     expect(info.updateAvailable).toBe(true);
   });
 
-  it('Amadeus present: `aidlc update --check` reports up to date', async () => {
+  it('Amadeus variant: `aidlc update --check` reports up to date', async () => {
     shellRun = async (cmd) => {
       forbidManualChecks(cmd);
       if (cmd.includes('update --check')) {
@@ -118,9 +118,23 @@ describe('UpdateChecker — CLI-first update check (`aidlc update --check`)', ()
     };
     const checker = new UpdateChecker(makeChannel(), getVariant('amadeus'));
     const info = await checker.checkForUpdates();
-    expect(info.variantDisplayId).toBe('amadeus');
     expect(info.currentVersion).toBe('2.10.0');
     expect(info.updateAvailable).toBe(false);
+  });
+
+  it('labels the Installed CLI by what the CLI reports, not by the workspace variant', async () => {
+    // An AWS Kiro project can be taken for Amadeus (its .kiro/tools/aidlc-utility.ts):
+    // the CLI row still says what the CLI is.
+    shellRun = async (cmd) => {
+      forbidManualChecks(cmd);
+      if (cmd.includes('update --check')) { return { stdout: 'You are up-to-date (2.11.5).', stderr: '' }; }
+      if (cmd.includes('--version')) { return { stdout: 'aidlc 2.11.5 (runtime 2.11.5)', stderr: '' }; }
+      throw new Error(`unexpected: ${cmd}`);
+    };
+    const checker = new UpdateChecker(makeChannel(), getVariant('amadeus'));
+    const info = await checker.checkForUpdates();
+    expect(info.variantDisplayId).toBe('aws');
+    expect(info.currentVersion).toBe('2.11.5');
   });
 
   it('uses PRECEDENCE when the CLI gives only a latest token, not a raw !==', async () => {
@@ -139,6 +153,26 @@ describe('UpdateChecker — CLI-first update check (`aidlc update --check`)', ()
     expect(info.currentVersion).toBe('2.11.0-1a.2.0.0');
     expect(info.latestVersion).toBe('2.10.0');
     expect(info.updateAvailable).toBe(false);
+  });
+
+  it('exit code 5 from `update --check` means update available, not an error', async () => {
+    shellRun = async (cmd) => {
+      forbidManualChecks(cmd);
+      if (cmd.includes('update --check')) {
+        throw Object.assign(new Error('Command failed'), {
+          code: 5,
+          stdout: 'binary 2.11.4, latest 2.11.5\n',
+          stderr: 'Downloaded version.json\n',
+        });
+      }
+      if (cmd.includes('--version')) { return { stdout: 'aidlc 2.11.4', stderr: '' }; }
+      throw new Error(`unexpected: ${cmd}`);
+    };
+    const checker = new UpdateChecker(makeChannel(), getVariant('aws'));
+    const info = await checker.checkForUpdates();
+    expect(info.currentVersion).toBe('2.11.4');
+    expect(info.latestVersion).toBe('2.11.5');
+    expect(info.updateAvailable).toBe(true);
   });
 
   it('CLI check ERRORS → latest unknown, no fallback feed/GitHub scrape', async () => {

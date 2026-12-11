@@ -168,7 +168,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
     <div class="step-num">2</div>
     <div class="step-body">
       <h3>Start a Workflow</h3>
-      <p>Click <strong>Start New Workflow</strong> in the sidebar, describe what you want to build, and paste the command in Kiro chat. The framework auto-detects scope and guides you through each stage.</p>
+      <p>Click <strong>Start New Workflow</strong> in the sidebar, describe what you want to build, and paste the command in the AI chat. The framework auto-detects scope and guides you through each stage.</p>
       <div class="action">
         <button class="btn btn-primary" onclick="vscode.postMessage({command:'startWorkflow'})">Start Workflow</button>
       </div>
@@ -203,7 +203,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
     <div class="feature">
       <span class="feature-icon">&#9889;</span>
       <h4>One-Click Setup</h4>
-      <p>Installs framework, bun, and verifies with doctor. Zero manual steps.</p>
+      <p>Installs the framework (and bun when needed), and verifies with doctor. Zero manual steps.</p>
     </div>
     <div class="feature">
       <span class="feature-icon">&#128202;</span>

@@ -3,7 +3,7 @@ import { StateManager } from '../services/stateManager';
 
 /**
  * Handles stage review and approval guidance.
- * The extension is READ-ONLY — actual approvals happen in Kiro chat
+ * The extension is READ-ONLY — actual approvals happen in the AI chat
  * via the framework's gate system. These commands open artifacts
  * for review and guide the user to approve in chat.
  */
@@ -53,12 +53,12 @@ export class ApproveCommand {
       await vscode.window.showTextDocument(doc, { preview: false, viewColumn: vscode.ViewColumn.One });
 
       vscode.window.showInformationMessage(
-        `Reviewing: Stage ${targetStage.id} — ${targetStage.name}. Approve in Kiro chat when ready.`,
+        `Reviewing: Stage ${targetStage.id} — ${targetStage.name}. Approve in the AI chat when ready.`,
         'Copy "approve" to clipboard'
       ).then((action) => {
         if (action) {
           vscode.env.clipboard.writeText('approve');
-          vscode.window.showInformationMessage('Copied "approve" — paste in Kiro chat.');
+          vscode.window.showInformationMessage('Copied "approve" — paste in the AI chat.');
         }
       });
     } catch {
@@ -74,7 +74,7 @@ export class ApproveCommand {
   async approveStage(_stageId?: string): Promise<void> {
     await vscode.env.clipboard.writeText('approve');
     vscode.window.showInformationMessage(
-      'Copied "approve" to clipboard. Paste in Kiro chat to approve the current stage.'
+      'Copied "approve" to clipboard. Paste in the AI chat to approve the current stage.'
     );
   }
 
@@ -94,7 +94,7 @@ export class ApproveCommand {
     const msg = `I'd like to request changes: ${feedback}`;
     await vscode.env.clipboard.writeText(msg);
     vscode.window.showInformationMessage(
-      'Copied to clipboard. Paste in Kiro chat to request changes.'
+      'Copied to clipboard. Paste in the AI chat to request changes.'
     );
   }
 
@@ -104,7 +104,7 @@ export class ApproveCommand {
   async skipStage(_stageId?: string): Promise<void> {
     await vscode.env.clipboard.writeText('skip');
     vscode.window.showInformationMessage(
-      'Copied "skip" to clipboard. Paste in Kiro chat to skip the current stage.'
+      'Copied "skip" to clipboard. Paste in the AI chat to skip the current stage.'
     );
   }
 }

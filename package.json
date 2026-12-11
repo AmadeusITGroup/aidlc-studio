@@ -39,9 +39,15 @@
     "commands": [
       {
         "command": "amadeus-aidlc.setup",
-        "title": "Set Up AIDLC in Workspace",
+        "title": "Set Up AIDLC Workspace",
         "category": "AIDLC Studio",
         "icon": "$(gear)"
+      },
+      {
+        "command": "amadeus-aidlc.installCli",
+        "title": "Set Up My Machine",
+        "category": "AIDLC Studio",
+        "icon": "$(tools)"
       },
       {
         "command": "amadeus-aidlc.doctor",
@@ -54,6 +60,12 @@
         "title": "/aidlc --doctor --export — Export Diagnostic Report",
         "category": "AIDLC Studio",
         "icon": "$(export)"
+      },
+      {
+        "command": "amadeus-aidlc.copyFix",
+        "title": "Copy Fix Command",
+        "category": "AIDLC Studio",
+        "icon": "$(copy)"
       },
       {
         "command": "amadeus-aidlc.startWorkflow",
@@ -283,8 +295,13 @@
       },
       {
         "view": "amadeus-aidlc.workflowProgress",
-        "when": "!amadeus-aidlc.setupDone",
+        "when": "!amadeus-aidlc.setupDone && !amadeus-aidlc.workspaceConfigured",
         "contents": "Please set up AIDLC to continue.\n[Set Up AIDLC](command:amadeus-aidlc.setup)\n\nUse the System panel above to check status."
+      },
+      {
+        "view": "amadeus-aidlc.workflowProgress",
+        "when": "!amadeus-aidlc.setupDone && amadeus-aidlc.workspaceConfigured",
+        "contents": "AIDLC is set up in this workspace, but this machine is missing a prerequisite.\n[Set Up My Machine](command:amadeus-aidlc.setup)\n\nSee Machine in the System panel above. The workspace is left as is."
       }
     ],
     "menus": {
@@ -307,6 +324,26 @@
       ],
       "view/item/context": [
         {
+          "command": "amadeus-aidlc.installCli",
+          "when": "view == amadeus-aidlc.system && viewItem == system-section-machine",
+          "group": "inline"
+        },
+        {
+          "command": "amadeus-aidlc.installCli",
+          "when": "view == amadeus-aidlc.system && viewItem == system-health-machine-setup",
+          "group": "inline"
+        },
+        {
+          "command": "amadeus-aidlc.installGit",
+          "when": "view == amadeus-aidlc.system && viewItem == system-git-missing",
+          "group": "inline"
+        },
+        {
+          "command": "amadeus-aidlc.setup",
+          "when": "view == amadeus-aidlc.system && viewItem == system-section-workspace",
+          "group": "inline"
+        },
+        {
           "command": "amadeus-aidlc.approveStage",
           "when": "view == amadeus-aidlc.stages && viewItem == stage-awaiting-approval",
           "group": "inline@1"
@@ -323,18 +360,42 @@
         },
         {
           "command": "amadeus-aidlc.updateCli",
-          "when": "view == amadeus-aidlc.system && viewItem == system-update",
+          "when": "view == amadeus-aidlc.system && viewItem =~ /^system-(update|health-cli-update|health-cli-behind)$/",
+          "group": "inline"
+        },
+        {
+          "command": "amadeus-aidlc.doctor",
+          "when": "view == amadeus-aidlc.system && viewItem =~ /^system-health-(machine|workspace)-(ok|pass|warn|fail|failing)$/",
           "group": "inline"
         },
         {
           "command": "amadeus-aidlc.updateWorkspace",
           "when": "view == amadeus-aidlc.system && viewItem == system-repo-version",
           "group": "inline"
+        },
+        {
+          "command": "amadeus-aidlc.setup",
+          "when": "view == amadeus-aidlc.system && viewItem == system-setup-missing",
+          "group": "inline"
+        },
+        {
+          "command": "amadeus-aidlc.openAnalytics",
+          "when": "view == amadeus-aidlc.system && viewItem == system-analytics",
+          "group": "inline"
+        },
+        {
+          "command": "amadeus-aidlc.openDocs",
+          "when": "view == amadeus-aidlc.system && viewItem == system-docs",
+          "group": "inline"
         }
       ],
       "commandPalette": [
         {
           "command": "amadeus-aidlc.refreshViews",
+          "when": "false"
+        },
+        {
+          "command": "amadeus-aidlc.copyFix",
           "when": "false"
         },
         {

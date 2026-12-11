@@ -120,7 +120,8 @@ export class Shell {
    * Use this for long-running installer commands where live progress matters.
    *
    * Resolves with { stdout, stderr } (full accumulated text) on exit code 0.
-   * Rejects with an Error whose message includes stderr on non-zero exit.
+   * Rejects with an Error whose message includes stderr on non-zero exit and
+   * which carries `stdout`, `stderr` and `code`, like child_process.exec's.
    */
   static runStreaming(
     command: string,
@@ -128,13 +129,12 @@ export class Shell {
     options: { cwd?: string; timeout?: number; env?: NodeJS.ProcessEnv } = {}
   ): Promise<ShellResult> {
     return new Promise((resolve, reject) => {
-      // On Windows, spawn via cmd.exe so the command string is interpreted
-      // identically to child_process.exec (handles powershell one-liners, etc.)
-      const [shell, shellFlag] = this.isWindows
-        ? ['cmd.exe', '/c']
-        : ['/bin/sh', '-c'];
-
-      const child = spawn(shell, [shellFlag, command], {
+      // `shell` runs the command string as child_process.exec does. On Windows
+      // that is `cmd.exe /d /s /c "<command>"` with the command passed verbatim:
+      // spawning cmd.exe with the command as an argument would escape its quotes
+      // (`"` becomes `\"`) and break powershell one-liners.
+      const child = spawn(command, {
+        shell: this.isWindows ? true : '/bin/sh',
         cwd: options.cwd,
         env: { ...process.env, ...(options.env ?? {}) },
         windowsHide: true,
@@ -184,8 +184,9 @@ export class Shell {
           if (code === 0 || code === null) {
             resolve({ stdout, stderr });
           } else {
-            reject(new Error(
-              stderr.trim() || stdout.trim() || `Command failed with exit code ${code}`
+            reject(Object.assign(
+              new Error(stderr.trim() || stdout.trim() || `Command failed with exit code ${code}`),
+              { stdout, stderr, code }
             ));
           }
         });

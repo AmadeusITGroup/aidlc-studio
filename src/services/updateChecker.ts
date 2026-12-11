@@ -5,6 +5,7 @@ import { aidlcBinaryCandidates, amadeusManualInstallHint } from './installComman
 import { readAidlcInstall } from './aidlcInstallReader';
 import { detectCliPresence } from './cliPresence';
 import { readRepoAidlcVersion } from './repoVersionReader';
+import { detectWorkspaceInstall } from './harnessLayout';
 import { RuleLoader } from './ruleLoader';
 
 export interface VersionInfo {
@@ -39,7 +40,7 @@ export interface WorkspaceUpdateState {
   configured: boolean;
   /** True when an `aidlc` CLI is present on this machine. */
   cliPresent: boolean;
-  /** Workspace framework-rules version (.kiro/tools/aidlc-version.ts), or null. */
+  /** Workspace framework-rules version (<engine dir>/tools/aidlc-version.ts), or null. */
   workspaceVersion: string | null;
   /** Installed CLI version, or null when it could not be read. */
   cliVersion: string | null;
@@ -157,7 +158,9 @@ export class UpdateChecker {
     }
 
     // CLI present → the CLI's own update check is the only source of truth.
-    return this.checkViaCliUpdateCheck(variant);
+    // The row is labelled by what the CLI is (a machine has one `aidlc`), not
+    // by the workspace's variant, which can be a guess (RuleLoader.restoreVariant).
+    return this.checkViaCliUpdateCheck(variant, presence.variantId);
   }
 
   /**
@@ -170,7 +173,11 @@ export class UpdateChecker {
    * update --check` ERRORS, latest degrades to 'unknown' and updateAvailable to
    * false (we do NOT silently scrape a feed/GitHub — there is none anymore).
    */
-  private async checkViaCliUpdateCheck(variant: AidlcVariant): Promise<VersionInfo> {
+  private async checkViaCliUpdateCheck(
+    variant: AidlcVariant,
+    cliVariantId: 'aws' | 'amadeus' | null
+  ): Promise<VersionInfo> {
+    const variantDisplayId = cliVariantId ?? describeVariant(variant);
     const binExpr = await this.resolveAidlcBinaryExpr();
 
     // Current version first (independent of the --check result).
@@ -179,11 +186,24 @@ export class UpdateChecker {
       install?.currentVersion ?? (await this.getFullCurrentVersionFromBinary());
 
     let raw: string | null = null;
+    // `aidlc update --check` signals "update available" with exit code 5, which
+    // exec reports as a failure. Treat it as a successful check.
+    let exitSignalsUpdate = false;
+    let failureMsg = 'update --check failed';
     try {
       const res = await Shell.run(`${binExpr} update --check`, { timeout: 30000 });
       raw = `${res.stdout ?? ''}\n${res.stderr ?? ''}`;
     } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e);
+      const err = e as { code?: unknown; stdout?: unknown; stderr?: unknown };
+      if (err && err.code === UPDATE_AVAILABLE_EXIT_CODE) {
+        raw = `${String(err.stdout ?? '')}\n${String(err.stderr ?? '')}`;
+        exitSignalsUpdate = true;
+      } else {
+        failureMsg = e instanceof Error ? e.message : String(e);
+      }
+    }
+    if (raw === null) {
+      const msg = failureMsg;
       // The CLI check itself errored — surface it, treat latest as unknown.
       // Do NOT fall back to a feed/GitHub scrape (removed by design).
       this.outputChannel.appendLine(
@@ -193,7 +213,7 @@ export class UpdateChecker {
         currentVersion,
         latestVersion: 'unknown',
         updateAvailable: false,
-        variantDisplayId: describeVariant(variant),
+        variantDisplayId,
       };
       this.cachedVersionInfo = info;
       this.lastChecked = Date.now();
@@ -211,7 +231,9 @@ export class UpdateChecker {
     // Decide update-available: prefer the CLI's explicit signal; when the CLI
     // only gave a latest token, compare it against current by PRECEDENCE.
     let updateAvailable: boolean;
-    if (parsed.updateAvailable !== null) {
+    if (exitSignalsUpdate) {
+      updateAvailable = true;
+    } else if (parsed.updateAvailable !== null) {
       updateAvailable = parsed.updateAvailable;
     } else if (
       parsed.latestVersion !== null &&
@@ -230,7 +252,7 @@ export class UpdateChecker {
       currentVersion,
       latestVersion,
       updateAvailable,
-      variantDisplayId: describeVariant(variant),
+      variantDisplayId,
     };
 
     this.cachedVersionInfo = info;
@@ -284,8 +306,12 @@ export class UpdateChecker {
   async checkWorkspaceState(): Promise<WorkspaceUpdateState> {
     const workspaceUri = vscode.workspace.workspaceFolders?.[0]?.uri;
 
-    const configured = workspaceUri ? await this.isWorkspaceConfigured(workspaceUri) : false;
-    const workspaceVersion = workspaceUri ? await readRepoAidlcVersion(workspaceUri) : null;
+    // One detection for both answers: configured, and where the version file lives.
+    const workspaceInstall = workspaceUri ? await detectWorkspaceInstall(workspaceUri) : null;
+    const configured = workspaceInstall?.configured ?? false;
+    const workspaceVersion = workspaceUri
+      ? await readRepoAidlcVersion(workspaceUri, workspaceInstall?.install?.engineDir)
+      : null;
 
     const presence = await detectCliPresence().catch(() => null);
     const cliPresent = presence?.present ?? false;
@@ -303,24 +329,6 @@ export class UpdateChecker {
     );
 
     return { configured, cliPresent, workspaceVersion, cliVersion, versionDiffers, refreshApplicable };
-  }
-
-  /**
-   * Workspace-configured probe used by checkWorkspaceState. Mirrors
-   * RuleLoader.isWorkspaceConfigured (the `/aidlc` skill + the workspace shell
-   * memory dir) so the version surface can answer "is this project set up?"
-   * without needing a RuleLoader for the read-only check. Never throws.
-   */
-  private async isWorkspaceConfigured(workspaceUri: vscode.Uri): Promise<boolean> {
-    const skillUri = vscode.Uri.joinPath(workspaceUri, '.kiro', 'skills', 'aidlc', 'SKILL.md');
-    const shellUri = vscode.Uri.joinPath(workspaceUri, 'aidlc', 'spaces', 'default', 'memory');
-    try {
-      await vscode.workspace.fs.stat(skillUri);
-      await vscode.workspace.fs.stat(shellUri);
-      return true;
-    } catch {
-      return false;
-    }
   }
 
   /**
@@ -611,6 +619,9 @@ export class UpdateChecker {
   }
 }
 
+/** Exit code `aidlc update --check` uses to say "an update is available". */
+const UPDATE_AVAILABLE_EXIT_CODE = 5;
+
 /**
  * Result of tolerantly parsing `aidlc update --check` stdout.
  *  - updateAvailable: true/false when an explicit signal was found, else null.
@@ -667,7 +678,17 @@ export function parseCliUpdateCheck(raw: string): CliUpdateCheckResult {
     new RegExp(`(?:->|→|\\bto\\b)\\s*v?(${semver.source})`, 'i')
   );
   const firstMatch = text.match(new RegExp(`(${semver.source})`));
-  const latestVersion = arrowMatch ? arrowMatch[1] : firstMatch ? firstMatch[1] : null;
+  // `binary X, latest Y` style output: the token after "latest" is the target.
+  const latestMatch = text.match(
+    /\blatest\b[:\s]*v?(\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?)/i
+  );
+  const latestVersion = latestMatch
+    ? latestMatch[1]
+    : arrowMatch
+      ? arrowMatch[1]
+      : firstMatch
+        ? firstMatch[1]
+        : null;
 
   let updateAvailable: boolean | null = null;
   if (upToDate) {

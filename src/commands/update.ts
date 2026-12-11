@@ -1,6 +1,6 @@
 import * as vscode from 'vscode';
 import { UpdateChecker } from '../services/updateChecker';
-import { RuleLoader, RepoAccessError } from '../services/ruleLoader';
+import { AidlcConfigStoppedError, RuleLoader, RepoAccessError } from '../services/ruleLoader';
 import { AidlcCli } from '../services/aidlcCli';
 import { detectCliPresence } from '../services/cliPresence';
 import { getVariant } from '../services/variants';
@@ -14,7 +14,7 @@ import { getVariant } from '../services/variants';
  *                        the CLI itself (`aidlc update --check`); when no CLI
  *                        is installed there is nothing to update.
  *  2. UPDATE WORKSPACE — re-apply the installed CLI's framework into THIS
- *                        project's `.kiro/` (`aidlc config`). "Is a refresh
+ *                        project (`aidlc config`). "Is a refresh
  *                        needed?" = the workspace framework version vs what the
  *                        installed CLI would write (reported honestly, never
  *                        inventing a target version).
@@ -97,10 +97,10 @@ export class UpdateCommand {
       await this.updateChecker.updateCliBinary();
 
       vscode.window.showInformationMessage(
-        'AIDLC CLI updated. Run "Update Workspace" to refresh this project against the new CLI.',
-        'Update Workspace'
+        'AIDLC CLI updated. Run "Refresh Workspace" to refresh this project against the new CLI.',
+        'Refresh Workspace'
       ).then((choice) => {
-        if (choice === 'Update Workspace') {
+        if (choice === 'Refresh Workspace') {
           vscode.commands.executeCommand('amadeus-aidlc.updateWorkspace');
         }
       });
@@ -137,7 +137,7 @@ export class UpdateCommand {
       if (!state.cliPresent) {
         vscode.window.showWarningMessage(
           'No `aidlc` CLI is installed, so the workspace cannot be refreshed. ' +
-          'Install the CLI (run Setup or Update CLI) first.'
+          'Run Set Up My Machine or Set Up AIDLC Workspace first.'
         );
         return;
       }
@@ -166,7 +166,14 @@ export class UpdateCommand {
         () => this.ruleLoader.previewWorkspaceUpdate(workspaceFolder.uri)
       );
 
-      const report = (preview.output || 'No changes reported.').trim();
+      const trimmedOutput = preview.output.trim();
+      if (!trimmedOutput && !preview.conflict) {
+        vscode.window.showInformationMessage('Workspace is already up to date.');
+        this.outputChannel.appendLine('No changes reported — workspace is already up to date.');
+        return;
+      }
+
+      const report = trimmedOutput || 'No changes reported.';
       const MAX_DETAIL = 1500;
       const detail = [
         report.length > MAX_DETAIL
@@ -196,7 +203,7 @@ export class UpdateCommand {
         },
         async (progress) => {
           progress.report({ message: 'Running aidlc config...', increment: 50 });
-          await this.ruleLoader.applyWorkspaceUpdate(workspaceFolder.uri, variant);
+          await this.ruleLoader.applyWorkspaceUpdate(workspaceFolder.uri);
 
           // Post-op health check, same as setup (incl. the official
           // `aidlc config runtime` fix for an interactive-only PATH).
@@ -279,6 +286,13 @@ export class UpdateCommand {
         `You don't have access to "${error.variantLabel}". This version is restricted — ` +
         `make sure you're on the required network and signed in, or choose the open-source version instead.`
       );
+      return;
+    }
+
+    // `aidlc config` changed nothing on purpose and named the next step
+    // itself (e.g. `aidlc update --version <release>`): show its own words.
+    if (error instanceof AidlcConfigStoppedError) {
+      vscode.window.showWarningMessage(message);
       return;
     }
 
