@@ -23,8 +23,8 @@ env:
   NODE_VERSION: '20'
 
 jobs:
-  # Supply-chain / vulnerability scanning. Non-gating for the build but
-  # surfaces results in the repo's Security tab.
+  # Supply-chain / vulnerability scanning. Fails on critical npm audit
+  # vulnerabilities and surfaces Trivy results in the repo's Security tab.
   security-scan:
     name: Security Scan
     runs-on: ubuntu-latest
@@ -55,6 +55,9 @@ jobs:
 
       - name: Install dependencies
         run: npm ci
+
+      - name: Audit dependencies (fail on critical)
+        run: npm audit --audit-level=critical
 
       - name: Report pre-existing vulnerabilities on PR
         if: github.event_name == 'pull_request'
