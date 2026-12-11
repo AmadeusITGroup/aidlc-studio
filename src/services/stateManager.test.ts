@@ -56,13 +56,21 @@ describe('intentSwitchCommand', () => {
   });
 
   it('on Windows: keeps the backslashes of the install path and doubles a quote for cmd.exe', async () => {
-    const bin = 'C:\\Users\\u\\AppData\\Local\\aidlc\\bin\\aidlc.exe';
-    const command = await intentSwitchCommand(ws, 'x" & calc & "', {
-      cliPresent: async () => true,
-      fileExists: (p) => p === bin,
-      platform: 'win32',
-      home: 'C:\\Users\\u',
-    });
-    expect(command).toBe(`"${bin}" engine intent switch "x"" & calc & """`);
+    const originalLocalAppData = process.env.LOCALAPPDATA;
+    delete process.env.LOCALAPPDATA;
+    try {
+      const bin = 'C:\\Users\\u\\AppData\\Local\\aidlc\\bin\\aidlc.exe';
+      const command = await intentSwitchCommand(ws, 'x" & calc & "', {
+        cliPresent: async () => true,
+        fileExists: (p) => p === bin,
+        platform: 'win32',
+        home: 'C:\\Users\\u',
+      });
+      expect(command).toBe(`"${bin}" engine intent switch "x"" & calc & """`);
+    } finally {
+      if (originalLocalAppData !== undefined) {
+        process.env.LOCALAPPDATA = originalLocalAppData;
+      }
+    }
   });
 });
