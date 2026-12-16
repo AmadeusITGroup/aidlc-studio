@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- On macOS and Linux, the installer terminal stays open when the installer
+  script cannot be downloaded (no network, HTTP 404), so the error can be
+  read. Studio now downloads the script to a temporary file and runs it, as
+  on Windows, instead of `bash <(curl ...)`, which exits 0 on a failed
+  download.
+- The reset test scripts' `--project` / `-Project` cleanup keeps the
+  project's own files: only the AI-DLC block of `AGENTS.md` and the `.kiro/`
+  files listed in AI-DLC's manifest are removed. They refuse the home folder.
+
 ## [1.0.2] - 2026-12-16
 
 ### Fixed

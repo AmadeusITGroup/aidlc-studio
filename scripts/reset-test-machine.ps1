@@ -14,10 +14,14 @@
     - AIDLC Studio in VS Code, VS Code Insiders and Kiro, and its global state;
     - Studio's temporary clone folder;
     - with -Project DIR: AI-DLC's files in that test project: aidlc\, the
-      engine folders, AGENTS.md, the files `aidlc config` recorded elsewhere
-      (.github\...), its blocks in .gitignore and
+      .aidlc\ engine folder, the files `aidlc config` recorded in its
+      manifest (in .kiro\, .github\, ...) and the manifest's
+      .kiro\tools\data\ folder, its blocks in AGENTS.md, .gitignore and
       .github\copilot-instructions.md, .vscode\settings.json when it holds
-      only AI-DLC's settings, and the .github\ and .vscode\ folders left empty;
+      only AI-DLC's settings, and the folders this leaves empty. The
+      project's own files in .kiro\ (steering, specs, hooks, settings) and in
+      AGENTS.md are kept; a .kiro\ with no manifest is left alone. DIR cannot
+      be the home folder, whose .kiro\ is the IDE's user configuration;
     - with -Prerequisites: Git and Python 3.12 through winget (packages an
       installer may add), and their user Path entries.
   The machine Path is not changed. Run it as the normal user, not as
@@ -52,6 +56,21 @@ $Principal = New-Object Security.Principal.WindowsPrincipal([Security.Principal.
 if ($Principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
     Write-Error "Run this in a normal PowerShell window, not as administrator (the installers refuse elevation too)."
     exit 1
+}
+
+$ProjectDir = ""
+if ($Project) {
+    if (-not (Test-Path -LiteralPath $Project -PathType Container)) {
+        Write-Error "$Project is not a folder." -ErrorAction Continue
+        exit 2
+    }
+    $resolved = (Resolve-Path -LiteralPath $Project).ProviderPath
+    $ProjectDir = $resolved.TrimEnd('\', '/')
+    $root = ([string][IO.Path]::GetPathRoot($resolved)).TrimEnd('\', '/')
+    if (-not $ProjectDir -or $ProjectDir -ieq $root -or $ProjectDir -ieq $UserHome.TrimEnd('\', '/')) {
+        Write-Error "Refusing -Project ${Project}: it is not a project folder (the home folder's .kiro\ is the IDE's user configuration)." -ErrorAction Continue
+        exit 2
+    }
 }
 
 $script:Planning = $true
@@ -179,13 +198,16 @@ function Get-JsonValue {
 }
 
 # What `aidlc config` recorded in the engine folders' manifests: the files it
-# installed outside the folders removed whole (e.g. the GitHub Copilot skills,
-# agents and hooks under .github\), and the settings it added to
-# .vscode\settings.json.
+# installed outside the folders removed whole, in .kiro\ (which also holds
+# the project's own steering, specs and hooks) and elsewhere (e.g. the GitHub
+# Copilot skills, agents and hooks under .github\), and the settings it added
+# to .vscode\settings.json.
 function Read-AidlcManifests {
     param([string]$Dir)
     $files = New-Object System.Collections.Generic.List[string]
+    $kiroFiles = New-Object System.Collections.Generic.List[string]
     $settings = New-Object System.Collections.Generic.List[string]
+    $kiroManifest = $false
     foreach ($engine in @(".kiro", ".aidlc")) {
         $manifest = Join-Path $Dir "$engine\tools\data\aidlc-manifest.json"
         if (-not (Test-Path -LiteralPath $manifest -PathType Leaf)) { continue }
@@ -195,12 +217,14 @@ function Read-AidlcManifests {
             Write-Warning "could not read ${manifest}: $($_.Exception.Message)"
             continue
         }
+        if ($engine -eq ".kiro") { $kiroManifest = $true }
         $map = Get-JsonValue $data "files"
         if ($map) {
             foreach ($name in @($map.PSObject.Properties | ForEach-Object { $_.Name })) {
-                if ($name -match '^(aidlc|\.kiro|\.aidlc)/' -or $name.Contains('..') -or $name.StartsWith('/')) { continue }
+                if ($name -match '^(aidlc|\.aidlc)/' -or $name.Contains('..') -or $name.StartsWith('/')) { continue }
                 $file = Join-Path $Dir ($name -replace '/', '\')
-                if (Test-Path -LiteralPath $file -PathType Leaf) { $files.Add($file) }
+                if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { continue }
+                if ($name.StartsWith('.kiro/')) { $kiroFiles.Add($file) } else { $files.Add($file) }
             }
         }
         $vscode = Get-JsonValue (Get-JsonValue $data "rootContributions") ".vscode/settings.json"
@@ -210,8 +234,32 @@ function Read-AidlcManifests {
         }
     }
     return [pscustomobject]@{
-        Files    = @($files | Sort-Object -Unique)
-        Settings = @($settings | Sort-Object -Unique)
+        Files        = @($files | Sort-Object -Unique)
+        KiroFiles    = @($kiroFiles | Sort-Object -Unique)
+        KiroManifest = $kiroManifest
+        Settings     = @($settings | Sort-Object -Unique)
+    }
+}
+
+# Remove the folders of the given files that are now empty, deepest first, up
+# to and including $Top (e.g. .kiro\). Folders still holding a file are kept.
+function Remove-EmptiedFolders {
+    param([string[]]$Files, [string]$Top)
+    $top = $Top.TrimEnd('\', '/')
+    $folders = New-Object System.Collections.Generic.HashSet[string]([StringComparer]::OrdinalIgnoreCase)
+    foreach ($file in $Files) {
+        $folder = Split-Path -Parent $file
+        while ($folder -and $folder.Length -ge $top.Length -and $folder.StartsWith($top, [StringComparison]::OrdinalIgnoreCase)) {
+            [void]$folders.Add($folder)
+            if ($folder.Length -eq $top.Length) { break }
+            $folder = Split-Path -Parent $folder
+        }
+    }
+    foreach ($folder in @($folders | Sort-Object { $_.Length } -Descending)) {
+        if ((Test-Path -LiteralPath $folder -PathType Container) -and
+            -not (Get-ChildItem -LiteralPath $folder -Force | Select-Object -First 1)) {
+            Remove-Item -LiteralPath $folder -Force
+        }
     }
 }
 
@@ -277,8 +325,8 @@ function Clear-VsCodeSettings {
 }
 
 function Step-Project {
-    if (-not $Project) { return }
-    $dir = (Resolve-Path -LiteralPath $Project).Path
+    if (-not $ProjectDir) { return }
+    $dir = $ProjectDir
     $hasInstall = @("aidlc", ".kiro", ".aidlc") | Where-Object { Test-Path -LiteralPath (Join-Path $dir $_) }
     if (-not $hasInstall) {
         Write-Warning "$dir has no AI-DLC install (aidlc\, .kiro\ or .aidlc\); leaving it alone"
@@ -294,11 +342,32 @@ function Step-Project {
             foreach ($file in $files) { Remove-Item -LiteralPath $file -Force }
         }.GetNewClosure()
     }
+    $kiro = Join-Path $dir ".kiro"
+    if ($recorded.KiroManifest) {
+        $kiroFiles = $recorded.KiroFiles
+        if ($kiroFiles.Count -gt 0) {
+            Invoke-Step "remove the $($kiroFiles.Count) files AI-DLC recorded in .kiro" {
+                foreach ($file in $kiroFiles) { Remove-Item -LiteralPath $file -Force }
+            }.GetNewClosure()
+        }
+        # The manifest's own folder: the data `aidlc config` generates, not listed in it.
+        $data = Join-Path $kiro "tools\data"
+        Remove-ResetItem $data
+        $emptied = @($kiroFiles) + @(Join-Path $data "aidlc-manifest.json")
+        # A closure does not see this script's functions: take this one along.
+        $removeEmptied = ${function:Remove-EmptiedFolders}
+        Invoke-Step "remove the folders left empty in .kiro (the project's own files stay)" {
+            & $removeEmptied $emptied $kiro
+        }.GetNewClosure()
+    } elseif ((Test-Path -LiteralPath $kiro -PathType Container) -and $script:Planning) {
+        Write-Host "  - (not done) $kiro has no AI-DLC manifest: its files are left as they are"
+    }
     Clear-VsCodeSettings (Join-Path $dir ".vscode\settings.json") $recorded.Settings
     Clear-SharedFile (Join-Path $dir ".gitignore")
     Clear-SharedFile (Join-Path $dir ".github\copilot-instructions.md")
+    Clear-SharedFile (Join-Path $dir "AGENTS.md")
 
-    foreach ($entry in @("aidlc", ".kiro", ".aidlc", "AGENTS.md")) {
+    foreach ($entry in @("aidlc", ".aidlc")) {
         Remove-ResetItem (Join-Path $dir $entry)
     }
     # An install without a manifest: its usual GitHub Copilot files.
