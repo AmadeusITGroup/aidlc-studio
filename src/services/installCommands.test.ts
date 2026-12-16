@@ -7,9 +7,41 @@ import {
   buildAmadeusInstallerTerminal,
   buildNativeInstallCommand,
   buildRepoInstallerCommand,
+  closeTerminalOnSuccess,
+  configRefusalLine,
+  configStoppedOnPurpose,
   doctorReportsInteractiveOnlyPath,
+  harnessAdditionVerdict,
   reportsConfigConflict,
 } from './installCommands';
+
+describe('harnessAdditionVerdict (a dry run of adding a harness beside installed ones)', () => {
+  it('a plan that ran is allowed', () => {
+    expect(harnessAdditionVerdict(null)).toBe('allowed');
+  });
+
+  it.each([
+    'harness copilot shares AGENTS.md with installed kiro; they cannot coexist in one project',
+    'harness kiro-ide shares directory .kiro with installed kiro; they cannot coexist in one project',
+  ])('"cannot coexist" is refused: %s', (line) => {
+    expect(harnessAdditionVerdict(`error: ${line}\nfix: aidlc config --harness <name>`)).toBe('refused');
+  });
+
+  it.each([
+    'harness copilot shares AGENTS.md with installed kiro-ide, whose install predates shared onboarding; run ' +
+      'aidlc config --harness kiro-ide first - if it still refuses afterwards, its AGENTS.md is exclusive and ' +
+      'they cannot coexist in one project',
+    'shared block is owned by kiro from a different release; refresh copilot from the same release as kiro, ' +
+      'or refresh kiro from this release first',
+  ])('"refresh the installed harness first" is allowed (setup refreshes before adding): %s', (line) => {
+    expect(harnessAdditionVerdict(line)).toBe('allowed');
+  });
+
+  it('any other failure is unknown', () => {
+    expect(harnessAdditionVerdict('aidlc: command not found')).toBe('unknown');
+    expect(harnessAdditionVerdict('')).toBe('unknown');
+  });
+});
 
 describe('buildNativeInstallCommand', () => {
   const url = 'https://github.com/awslabs/aidlc-workflows/releases/latest/download/install.ps1';
@@ -35,6 +67,9 @@ describe('aidlcBinaryCandidates', () => {
     process.env.LOCALAPPDATA = 'D:\\CustomAppData';
     try {
       expect(aidlcBinaryCandidates('win32', 'C:\\Users\\dev')).toEqual([
+        // The installers write aidlc.exe and aidlc.cmd: an exists check needs the extension.
+        'D:\\CustomAppData\\aidlc\\bin\\aidlc.exe',
+        'D:\\CustomAppData\\aidlc\\bin\\aidlc.cmd',
         'D:\\CustomAppData\\aidlc\\bin\\aidlc',
         'C:\\Users\\dev\\.aidlc\\bin\\aidlc.exe',
         'D:\\CustomAppData\\aidlc\\aidlc.exe',
@@ -53,6 +88,8 @@ describe('aidlcBinaryCandidates', () => {
     delete process.env.LOCALAPPDATA;
     try {
       expect(aidlcBinaryCandidates('win32', 'C:\\Users\\dev')).toEqual([
+        'C:\\Users\\dev\\AppData\\Local\\aidlc\\bin\\aidlc.exe',
+        'C:\\Users\\dev\\AppData\\Local\\aidlc\\bin\\aidlc.cmd',
         'C:\\Users\\dev\\AppData\\Local\\aidlc\\bin\\aidlc',
         'C:\\Users\\dev\\.aidlc\\bin\\aidlc.exe',
         'C:\\Users\\dev\\AppData\\Local\\aidlc\\aidlc.exe',
@@ -109,6 +146,23 @@ describe('buildAmadeusInstallerTerminal (README section 1)', () => {
       expect(command).not.toMatch(/\birm\b|\biex\b|\| sh|-File https?:|skip-|-Skip|preview|-Preview/i);
     }
   });
+
+  it('skipBun adds only the bun skip flag (for when bun is no longer needed)', () => {
+    for (const platform of ['win32', 'darwin', 'linux'] as const) {
+      const { command } = buildAmadeusInstallerTerminal(platform, urls, { skipBun: true });
+      expect(command.match(/--skip-[a-z]+|-Skip[A-Za-z]+/g)).toEqual([platform === 'win32' ? '-SkipBun' : '--skip-bun']);
+    }
+  });
+});
+
+describe('closeTerminalOnSuccess', () => {
+  it('exits the terminal only when the installer succeeds', () => {
+    expect(closeTerminalOnSuccess('linux', 'bash <(curl -fsSL u)')).toBe('bash <(curl -fsSL u) && exit');
+    expect(closeTerminalOnSuccess('darwin', 'x')).toBe('x && exit');
+    expect(closeTerminalOnSuccess('win32', 'x; Remove-Item $f')).toBe(
+      'x; Remove-Item $f; if ($LASTEXITCODE -eq 0) { exit }'
+    );
+  });
 });
 
 describe('amadeus install messaging', () => {
@@ -122,15 +176,16 @@ describe('amadeus install messaging', () => {
     expect(amadeusManualInstallHint('darwin', urls)).toContain('bash <(curl -fsSL https://x/install-aidlc.sh)');
   });
 
-  it('next steps differ per OS and mention eve credentials + re-running Setup', () => {
+  it('next steps differ per OS and mention eve credentials, with no Setup re-run', () => {
     const win = amadeusInstallNextSteps('win32');
-    expect(win).toContain('quit and reopen');
+    expect(win).toContain('no restart needed');
+    expect(win).not.toContain('quit and reopen');
     expect(win).toContain('not as administrator');
     const mac = amadeusInstallNextSteps('darwin');
-    expect(mac).toContain('open a new terminal');
-    expect(amadeusInstallNextSteps('linux')).toContain('open a new terminal');
+    expect(mac).toContain('no restart needed');
+    expect(amadeusInstallNextSteps('linux')).toContain('no restart needed');
     for (const s of [win, mac]) {
-      expect(s).toContain('Setup again');
+      expect(s).not.toContain('Setup again');
       expect(s).toContain('eve credentials amaiisdom <your-username>');
     }
   });
@@ -161,7 +216,34 @@ describe('doctor / config output classifiers', () => {
   it('detects conflict reports', () => {
     expect(reportsConfigConflict('2 conflicts: .kiro/x edited locally')).toBe(true);
     expect(reportsConfigConflict('nothing to change')).toBe(false);
+    // The plan summary `aidlc config --dry-run` prints: a zero count is no conflict.
+    const plan = (n: number) =>
+      `config plan for /tmp/p: create=463 update=0 merge=1 preserve=10 remove=0 conflict=${n}`;
+    expect(reportsConfigConflict(plan(0))).toBe(false);
+    expect(reportsConfigConflict(plan(1))).toBe(true);
+    expect(reportsConfigConflict(plan(10))).toBe(true);
     expect(reportsConfigConflict(undefined)).toBe(false);
+  });
+
+  it('extracts the line of each refusal `aidlc config` explains itself, and counts it as a stop', () => {
+    const newer =
+      'Nothing changed: this project was set up with AI-DLC 2.11.5, and this computer is on 2.11.4. ' +
+      'To carry on: `aidlc update --version 2.11.5`, then `aidlc config --yes` in this project.';
+    expect(configRefusalLine(`Command failed: aidlc config --yes\n${newer}\r\n`)).toBe(newer);
+    // As the CLI prints a usage refusal (2.10.0, exit 2): an `error:` line, then a `fix:` line.
+    const several = 'multiple project harnesses are present; pass one --harness <name>';
+    expect(configRefusalLine(`error: ${several}\nfix: aidlc config --harness <name>\n`)).toBe(several);
+    expect(configRefusalLine('error: project uses kiro-ide; refusing copilot')).toBe('project uses kiro-ide; refusing copilot');
+    expect(configRefusalLine('error: `aidlc config models` requires an installed project harness; run `aidlc config` first'))
+      .toBe('`aidlc config models` requires an installed project harness; run `aidlc config` first');
+    const coexist = 'harness copilot shares AGENTS.md with installed kiro-ide; they cannot coexist in one project';
+    expect(configRefusalLine(`error: ${coexist}\nfix: aidlc config --harness <name>\n`)).toBe(coexist);
+    expect(configRefusalLine('nothing to change')).toBeNull();
+    expect(configRefusalLine(undefined)).toBeNull();
+    expect(configStoppedOnPurpose(newer)).toBe(true);
+    expect(configStoppedOnPurpose(several)).toBe(true);
+    expect(configStoppedOnPurpose('1 conflict: .kiro/x edited locally')).toBe(true);
+    expect(configStoppedOnPurpose('missing required option --harness')).toBe(false);
   });
 });
 

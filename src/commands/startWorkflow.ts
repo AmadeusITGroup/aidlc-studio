@@ -3,7 +3,7 @@ import { StateManager } from '../services/stateManager';
 
 /**
  * Start Workflow is a launcher — it composes the `/aidlc` command for the user
- * and copies it to the clipboard. The AIDLC framework (running in Kiro chat)
+ * and copies it to the clipboard. The AIDLC framework (running in the AI chat)
  * performs scope detection, initialization, and state management. The extension
  * only reflects the real state afterward; it never fabricates it.
  */
@@ -66,7 +66,7 @@ export class StartWorkflowCommand {
     this.outputChannel.appendLine(`Composed workflow command: ${command}`);
 
     const action = await vscode.window.showInformationMessage(
-      'Your AIDLC command is copied to the clipboard. Paste it in Kiro chat to start the workflow. The framework will handle scope, initialization, and stages.',
+      'Your AIDLC command is copied to the clipboard. Paste it in the AI chat to start the workflow. The framework will handle scope, initialization, and stages.',
       { detail: command },
       'Open Chat',
       'OK'
@@ -94,7 +94,7 @@ export class StartWorkflowCommand {
     await vscode.env.clipboard.writeText(command);
 
     const action = await vscode.window.showInformationMessage(
-      'Continue command copied to clipboard. Paste it in Kiro chat to resume.',
+      'Continue command copied to clipboard. Paste it in the AI chat to resume.',
       { detail: command },
       'Open Chat',
       'OK'

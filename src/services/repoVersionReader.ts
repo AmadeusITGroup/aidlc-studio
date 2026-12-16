@@ -1,9 +1,10 @@
 import * as vscode from 'vscode';
+import { resolveEngineDir } from './harnessLayout';
 
 /**
  * Reads the per-repo AIDLC framework-rules version from the workspace's
- * `.kiro/tools/aidlc-version.ts`, whose single source of truth is the
- * hand-edited constant:
+ * `<engineDir>/tools/aidlc-version.ts` (`.kiro/` for Kiro, `.aidlc/` for
+ * copilot), whose single source of truth is the hand-edited constant:
  *
  *   export const AIDLC_VERSION = "2.5.67";
  *
@@ -17,8 +18,8 @@ import * as vscode from 'vscode';
  * wires it to the workspace filesystem and never throws.
  */
 
-/** Workspace-relative path to the repo's version constant file. */
-export const REPO_VERSION_FILE_RELPATH = '.kiro/tools/aidlc-version.ts';
+/** Engine-dir-relative path to the repo's version constant file. */
+export const REPO_VERSION_FILE_RELPATH = 'tools/aidlc-version.ts';
 
 /**
  * Parse the `AIDLC_VERSION` constant out of the given file text. Tolerant of
@@ -33,12 +34,20 @@ export function parseRepoAidlcVersion(fileText: string): string | null {
 }
 
 /**
- * Read and parse the repo's `.kiro/tools/aidlc-version.ts`. Returns the version
- * string, or null when the file is absent or unparseable. Never throws.
+ * Read and parse the repo's `<engineDir>/tools/aidlc-version.ts` for the
+ * installed harness (pass `engineDir` when the caller already detected it).
+ * Returns the version string, or null when the file is absent or
+ * unparseable. Never throws.
  */
-export async function readRepoAidlcVersion(workspaceUri: vscode.Uri): Promise<string | null> {
+export async function readRepoAidlcVersion(
+  workspaceUri: vscode.Uri,
+  engineDir?: string
+): Promise<string | null> {
   try {
-    const fileUri = vscode.Uri.joinPath(workspaceUri, ...REPO_VERSION_FILE_RELPATH.split('/'));
+    engineDir ??= await resolveEngineDir(workspaceUri);
+    const fileUri = vscode.Uri.joinPath(
+      workspaceUri, engineDir, ...REPO_VERSION_FILE_RELPATH.split('/')
+    );
     const content = await vscode.workspace.fs.readFile(fileUri);
     return parseRepoAidlcVersion(Buffer.from(content).toString('utf-8'));
   } catch {

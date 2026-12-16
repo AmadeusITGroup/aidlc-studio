@@ -33,16 +33,20 @@ export function buildNativeInstallCommand(platform: NodeJS.Platform, scriptUrl: 
  * to call the freshly-installed binary by absolute path when it isn't yet on
  * PATH in the current process.
  *
- * Windows: the AWS installer puts the binary at
- *   %LOCALAPPDATA%\aidlc\bin\aidlc   (no .exe extension, inside a bin\ subdir)
- * The legacy guess of aidlc.exe at the root is kept as a fallback.
+ * Windows: the installers put the binary in %LOCALAPPDATA%\aidlc\bin as
+ * aidlc.exe, beside an aidlc.cmd launcher (older releases write only the
+ * .cmd). The files must be named with their extension: these paths are also
+ * checked with an exists test, which does not try PATHEXT the way a shell
+ * does. The extensionless name and the legacy guesses are kept as fallbacks.
  */
 export function aidlcBinaryCandidates(platform: NodeJS.Platform, home: string): string[] {
   if (platform === 'win32') {
     const localAppData = process.env.LOCALAPPDATA ?? path.win32.join(home, 'AppData', 'Local');
+    const binDir = path.win32.join(localAppData, 'aidlc', 'bin');
     return [
-      // Actual install location used by the AWS native installer (v2+)
-      path.win32.join(localAppData, 'aidlc', 'bin', 'aidlc'),
+      path.win32.join(binDir, 'aidlc.exe'),
+      path.win32.join(binDir, 'aidlc.cmd'),
+      path.win32.join(binDir, 'aidlc'),
       // Legacy / fallback guesses
       path.win32.join(home, '.aidlc', 'bin', 'aidlc.exe'),
       path.win32.join(localAppData, 'aidlc', 'aidlc.exe'),
@@ -54,6 +58,9 @@ export function aidlcBinaryCandidates(platform: NodeJS.Platform, home: string): 
     '/usr/local/bin/aidlc',
   ];
 }
+
+/** Name of the terminal the official Amadeus installer runs in. */
+export const INSTALLER_TERMINAL_NAME = 'AIDLC Installer';
 
 /** A terminal launch spec: the shell to open and the line to send to it. */
 export interface InstallerTerminal {
@@ -71,12 +78,16 @@ export interface InstallerTerminal {
  *  - macOS / Linux: `bash <(curl -fsSL <url>)`. Process substitution needs
  *    bash, so the terminal is bash (not sh).
  *
- * No skip flags and no `--preview`: the README base command has none, and the
- * interactive terminal lets the installer's credentials prompt work.
+ * No skip flags by default: the README base command has none. `skipBun` adds
+ * `--skip-bun` / `-SkipBun`, for when the release it installs needs no bun
+ * (BUN_NOT_NEEDED_FROM in variants.ts; on hold, so no caller sets it yet).
+ * No `--preview`, and the interactive terminal lets the installer's
+ * credentials prompt work.
  */
 export function buildAmadeusInstallerTerminal(
   platform: NodeJS.Platform,
-  urls: { unix: string; windows: string }
+  urls: { unix: string; windows: string },
+  options: { skipBun?: boolean } = {}
 ): InstallerTerminal {
   if (platform === 'win32') {
     return {
@@ -84,14 +95,25 @@ export function buildAmadeusInstallerTerminal(
       command:
         '$f = Join-Path $env:TEMP "install-aidlc.ps1"; ' +
         `curl.exe -fsSL ${urls.windows} -o $f; ` +
-        'powershell -ExecutionPolicy Bypass -File $f; ' +
+        `powershell -ExecutionPolicy Bypass -File $f${options.skipBun ? ' -SkipBun' : ''}; ` +
         'Remove-Item $f',
     };
   }
   return {
     shellPath: '/bin/bash',
-    command: `bash <(curl -fsSL ${urls.unix})`,
+    command: `bash <(curl -fsSL ${urls.unix})${options.skipBun ? ' --skip-bun' : ''}`,
   };
+}
+
+/**
+ * The installer command, made to exit its terminal when the installer
+ * succeeds: the terminal then closes by itself and Setup carries on. On
+ * failure the terminal stays open, so the error can be read.
+ */
+export function closeTerminalOnSuccess(platform: NodeJS.Platform, command: string): string {
+  return platform === 'win32'
+    ? `${command}; if ($LASTEXITCODE -eq 0) { exit }`
+    : `${command} && exit`;
 }
 
 /**
@@ -113,12 +135,13 @@ export function amadeusManualInstallHint(
 export function amadeusInstallNextSteps(platform: NodeJS.Platform): string {
   const after =
     platform === 'win32'
-      ? 'When the installer finishes, quit and reopen this editor so the new PATH is picked up. ' +
-        'It must run in PowerShell, not as administrator.'
-      : 'When the installer finishes, open a new terminal so the new PATH is picked up.';
+      ? 'It must run in PowerShell, not as administrator. When it succeeds, the terminal closes by itself: ' +
+        'AIDLC Studio then adds the new PATH to this window and to new terminals, no restart needed.'
+      : 'When it succeeds, the terminal closes by itself: AIDLC Studio then adds the new PATH to this window ' +
+        'and to new terminals, no restart needed.';
   return (
     `The Amadeus AI-DLC installer is running in the "AIDLC Installer" terminal. ${after} ` +
-    'Then run Setup again to configure this project. If you skipped the credentials prompt, ' +
+    'If you skipped the credentials prompt, ' +
     'run `eve credentials amaiisdom <your-username>` before the first workflow.'
   );
 }
@@ -144,9 +167,74 @@ export function doctorReportsInteractiveOnlyPath(text: string | undefined): bool
   );
 }
 
-/** True when `aidlc config` output/error reports a file conflict. */
+/**
+ * True when `aidlc config` output/error reports a file conflict. Its plan
+ * summary always ends with a count (`... remove=0 conflict=0`): a zero count
+ * is no conflict.
+ */
 export function reportsConfigConflict(text: string | undefined): boolean {
-  return /conflict/i.test(text ?? '');
+  return /conflict/i.test((text ?? '').replace(/\bconflict=0\b/gi, ''));
+}
+
+/**
+ * Refusals `aidlc config` explains itself, each matched on its own line:
+ *  - a project set up with a newer AI-DLC than this computer has (core
+ *    2.11.5+, exit 5): `Nothing changed: this project was set up with AI-DLC
+ *    <release>, and this computer is on <yours>. To carry on: ...`;
+ *  - a project with several harnesses: `... pass one --harness <name>`;
+ *  - a harness the project does not use: `project uses <h>; refusing <name>`;
+ *  - a section run before setup: `... requires an installed project harness`;
+ *  - a harness a release does not allow beside an installed one (exit 4):
+ *    `harness <h> shares <file> with installed <h2>; they cannot coexist in
+ *    one project`.
+ */
+const CONFIG_REFUSALS = [
+  /Nothing changed:[^\r\n]*/,
+  /[^\r\n]*pass one --harness[^\r\n]*/,
+  /[^\r\n]*; refusing [^\r\n]*/,
+  /[^\r\n]*requires an installed project harness[^\r\n]*/,
+  /[^\r\n]*cannot coexist in one project[^\r\n]*/,
+];
+
+/**
+ * The CLI's own line for a refusal `aidlc config` explains itself (see
+ * CONFIG_REFUSALS), without its `error:` prefix; null when there is none.
+ */
+export function configRefusalLine(text: string | undefined): string | null {
+  for (const refusal of CONFIG_REFUSALS) {
+    const match = (text ?? '').match(refusal);
+    if (match) { return match[0].trim().replace(/^error:\s*/i, ''); }
+  }
+  return null;
+}
+
+/**
+ * Whether the installed CLI would set a harness up beside a project's
+ * installed ones, read from `aidlc config --harness <h> --dry-run` there:
+ *  - allowed: the plan ran (null `failure`), or the CLI only asks to refresh
+ *    an installed harness first (an install that predates shared onboarding,
+ *    or a shared block from a different release), which setup does anyway
+ *    before adding one;
+ *  - refused: the release keeps them apart (`... cannot coexist in one
+ *    project`, or a shared engine dir);
+ *  - unknown: anything else (no CLI, an unrelated failure).
+ */
+export type HarnessAdditionVerdict = 'allowed' | 'refused' | 'unknown';
+
+export function harnessAdditionVerdict(failure: string | null): HarnessAdditionVerdict {
+  if (failure === null) { return 'allowed'; }
+  if (/predates shared onboarding|from a different release/i.test(failure)) { return 'allowed'; }
+  if (/cannot coexist in one project/i.test(failure)) { return 'refused'; }
+  return 'unknown';
+}
+
+/**
+ * True when `aidlc config` stopped on purpose and said what to do next: a
+ * file conflict, or a refusal it explains itself (configRefusalLine).
+ * Retrying with another binary, with `--harness` or the installer cannot help.
+ */
+export function configStoppedOnPurpose(text: string | undefined): boolean {
+  return reportsConfigConflict(text) || configRefusalLine(text) !== null;
 }
 
 /**

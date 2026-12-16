@@ -6,7 +6,7 @@ It works with the open-source [AWS AI-DLC](https://github.com/awslabs/aidlc-work
 
 ## What it does
 
-- **One-click setup** — installs the AI-DLC framework, checks for `bun`, and verifies with `/aidlc --doctor`
+- **One-click setup** — installs the AI-DLC framework, checks for `bun` when needed, and verifies with `/aidlc --doctor`
 - **Variant choice** — pick AWS (open source) or Amadeus during setup; each uses its correct install method
 - **Live workflow view** — current intent, scope, phase, stage, progress bar, and lead agent in the sidebar
 - **Stage tracking** — every stage grouped by phase with status (completed, active, awaiting approval, revised, skipped, pending)
@@ -18,7 +18,7 @@ It works with the open-source [AWS AI-DLC](https://github.com/awslabs/aidlc-work
 
 ## Important design principle
 
-AIDLC Studio is **read-only** over the AI-DLC framework. It reads the files the framework writes (`aidlc-state.md`, `runtime-graph.json`, `intents.json`, the audit trail, and artifacts) and visualizes them. It does not write to or modify framework state. Actions like approving a stage or switching an intent are delegated to the framework's own CLI (`/aidlc` / `bun .kiro/tools/*.ts`) or guided back into Kiro chat.
+AIDLC Studio is **read-only** over the AI-DLC framework. It reads the files the framework writes (`aidlc-state.md`, `runtime-graph.json`, `intents.json`, the audit trail, and artifacts) and visualizes them. It does not write to or modify framework state. Actions like approving a stage or switching an intent are delegated to the framework's own CLI (`/aidlc` / `bun <.kiro or .aidlc>/tools/*.ts`) or guided back into the AI chat.
 
 ## Getting started
 
@@ -26,7 +26,7 @@ AIDLC Studio is **read-only** over the AI-DLC framework. It reads the files the 
 
 - Kiro IDE, or VS Code 1.85+
 - Internet access for the initial setup (downloads the framework)
-- `bun` — the extension installs it for you if missing and configures PATH for Kiro's shells
+- `bun`, for AI-DLC versions that run on it (the AWS native install does not) — the extension installs it for you if missing and configures PATH for Kiro's shells
 
 ### Install the extension
 
@@ -53,13 +53,13 @@ Then press `F5` to launch the Extension Development Host.
 2. In the **System** panel, click **Setup**
 3. Choose a variant (AWS open source is the default)
 4. The extension installs the framework and runs `/aidlc --doctor`
-5. Type `/aidlc` in Kiro chat to start a workflow
+5. Type `/aidlc` in the AI chat to start a workflow
 
 ## Sidebar views
 
 | View | Purpose |
 |------|---------|
-| **System** | Setup, bun, Health, AIDLC Version, Extension version, Analytics, Documentation — each is click-to-act |
+| **System** | **Machine** section (Git, bun when needed, Installed CLI, Machine Health) and **Workspace** section (Setup, AIDLC Framework, Plugins, Workspace Health), then Analytics and Documentation. Each row has its own icon, coloured by its status; only rows that do something show a button on the right when you hover over them. While the CLI, or bun for an AI-DLC version that needs it, is missing, Machine Health becomes **Set Up My Machine**. Health and AIDLC Framework rows have buttons to run the health check and refresh the workspace. A newer CLI is shown on Installed CLI and under Machine Health; Machine Health warns when the workspace framework is newer than the CLI |
 | **Workflow Progress** | Intent, scope, depth, current phase/stage, progress bar, lead agent |
 | **Stages** | All stages by phase with live status icons and inline approve/skip actions |
 | **Artifacts** | Generated files on disk, reviewable vs framework-internal, with approval status |

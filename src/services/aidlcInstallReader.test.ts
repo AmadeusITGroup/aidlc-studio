@@ -234,4 +234,10 @@ describe('readAidlcInstall (active-version folder selection)', () => {
     expect(info?.variantId).toBe('amadeus');
     expect(info?.currentVersion).toBe('2.10.0-1a.1.1.0');
   });
+
+  it('(e) a settings file left without any installed version is not an install', async () => {
+    fsState.files.set(path.join(root, 'aidlc.settings.json'), settings);
+
+    expect(await readAidlcInstall('linux', '/home/u')).toBeNull();
+  });
 });

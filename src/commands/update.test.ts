@@ -21,6 +21,9 @@ let cliInfo: {
   cliAbsent?: boolean;
 };
 let modalChoice: string | undefined; // what showInformationMessage modal returns
+let previewResult: { output: string; conflict: boolean };
+const infoMessages: string[] = [];
+const infoButtons: string[][] = [];
 let doctorPassed: boolean;
 
 vi.mock('vscode', () => ({
@@ -31,7 +34,11 @@ vi.mock('vscode', () => ({
     getConfiguration: () => ({ get: (_k: string, fallback: unknown) => fallback }),
   },
   window: {
-    showInformationMessage: async () => modalChoice,
+    showInformationMessage: async (msg: string, ...rest: unknown[]) => {
+      infoMessages.push(msg);
+      infoButtons.push(rest.filter((r): r is string => typeof r === 'string'));
+      return modalChoice;
+    },
     showWarningMessage: async () => undefined,
     showErrorMessage: async () => undefined,
     withProgress: async (
@@ -91,7 +98,7 @@ function makeChecker() {
 function makeLoader() {
   return {
     setVariant() { calls.push('setVariant'); },
-    async previewWorkspaceUpdate() { calls.push('previewWorkspaceUpdate'); return { output: 'would update 3 files', conflict: false }; },
+    async previewWorkspaceUpdate() { calls.push('previewWorkspaceUpdate'); return previewResult; },
     async applyWorkspaceUpdate() { calls.push('applyWorkspaceUpdate'); },
     async fixHookShellPath() { calls.push('fixHookShellPath'); return false; },
   } as unknown as RuleLoader;
@@ -104,6 +111,9 @@ beforeEach(() => {
   detectedVariantId = 'aws';
   doctorPassed = true;
   modalChoice = undefined;
+  previewResult = { output: 'would update 3 files', conflict: false };
+  infoMessages.length = 0;
+  infoButtons.length = 0;
   workspaceState = {
     configured: true,
     cliPresent: true,
@@ -123,11 +133,22 @@ beforeEach(() => {
 afterEach(() => vi.clearAllMocks());
 
 describe('UpdateCommand — split operations', () => {
-  it('updateCli runs ONLY the CLI binary upgrade (no aidlc config)', async () => {
+  it('updateCli runs ONLY the CLI binary upgrade (no aidlc config) and offers Refresh Workspace', async () => {
     const cmd = new UpdateCommand(makeChecker(), makeChannel(), makeLoader());
     await cmd.updateCli();
     expect(calls).toContain('updateCliBinary');
     expect(calls).not.toContain('applyWorkspaceUpdate');
+    expect(infoButtons[0]).toEqual(['Refresh Workspace']);
+  });
+
+  it('updateWorkspace skips the apply modal when dry-run reports no changes', async () => {
+    previewResult = { output: '   ', conflict: false };
+    modalChoice = 'Apply';
+    const cmd = new UpdateCommand(makeChecker(), makeChannel(), makeLoader());
+    await cmd.updateWorkspace();
+    expect(calls).toContain('previewWorkspaceUpdate');
+    expect(calls).not.toContain('applyWorkspaceUpdate');
+    expect(infoMessages).toContain('Workspace is already up to date.');
   });
 
   it('updateWorkspace runs `aidlc config --dry-run`, asks, THEN applies (no CLI upgrade)', async () => {

@@ -53,6 +53,25 @@ npm run compile
 
 Press `F5` in VS Code or Kiro to launch the Extension Development Host.
 
+### Testing first-time setup on a clean machine
+
+To test Setup as on a new computer, reset the AI-DLC install of your **test**
+machine first. The scripts remove the `aidlc` CLI, bun, the PATH changes
+the installers made, and AIDLC Studio itself. They show the plan and ask you
+to type `RESET` before changing anything:
+
+```bash
+scripts/reset-test-machine.sh --dry-run                     # macOS / Linux: show the plan only
+scripts/reset-test-machine.sh --project ~/work/test-pod     # also clean a test project
+```
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\reset-test-machine.ps1 -DryRun
+```
+
+`--prerequisites` / `-Prerequisites` also removes Git and Python 3.12 (Homebrew
+on macOS, winget on Windows; never on Linux). Quit the IDE completely afterwards.
+
 ## Commits
 
 - Reference the issue you're addressing (for example, `Fixes #123`) in the commit body or the pull request description.
