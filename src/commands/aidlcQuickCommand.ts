@@ -63,7 +63,7 @@ export class AidlcQuickCommand {
 
     this.outputChannel.appendLine(`Jumping to stage: ${slug}`);
     vscode.window.showInformationMessage(
-      `Use in Kiro chat: /aidlc --stage ${slug}`
+      `Use in the AI chat: /aidlc --stage ${slug}`
     );
   }
 
@@ -87,7 +87,7 @@ export class AidlcQuickCommand {
 
     this.outputChannel.appendLine(`Jumping to phase: ${selected.label}`);
     vscode.window.showInformationMessage(
-      `Use in Kiro chat: /aidlc --phase ${selected.label}`
+      `Use in the AI chat: /aidlc --phase ${selected.label}`
     );
   }
 
@@ -118,7 +118,7 @@ export class AidlcQuickCommand {
 
     this.outputChannel.appendLine(`Scope change requested: ${selected.label}`);
     vscode.window.showInformationMessage(
-      `Use in Kiro chat: /aidlc --scope ${selected.label}`
+      `Use in the AI chat: /aidlc --scope ${selected.label}`
     );
   }
 
@@ -141,7 +141,7 @@ export class AidlcQuickCommand {
 
     this.outputChannel.appendLine(`Depth change requested: ${selected.label}`);
     vscode.window.showInformationMessage(
-      `Use in Kiro chat: /aidlc --depth ${selected.label}`
+      `Use in the AI chat: /aidlc --depth ${selected.label}`
     );
   }
 
@@ -164,7 +164,7 @@ export class AidlcQuickCommand {
 
     this.outputChannel.appendLine(`Test strategy change requested: ${selected.label}`);
     vscode.window.showInformationMessage(
-      `Use in Kiro chat: /aidlc --test-strategy ${selected.label}`
+      `Use in the AI chat: /aidlc --test-strategy ${selected.label}`
     );
   }
 
@@ -183,7 +183,7 @@ export class AidlcQuickCommand {
 
     this.outputChannel.appendLine(`Compose requested: "${task}"`);
     vscode.window.showInformationMessage(
-      `Use in Kiro chat: /aidlc compose "${task}"`
+      `Use in the AI chat: /aidlc compose "${task}"`
     );
   }
 
@@ -232,7 +232,7 @@ export class AidlcQuickCommand {
       }
     } else {
       vscode.window.showInformationMessage(
-        'Use in Kiro chat: /aidlc space <name>'
+        'Use in the AI chat: /aidlc space <name>'
       );
     }
   }
@@ -272,7 +272,7 @@ export class AidlcQuickCommand {
       if (files && files.length > 0) {
         this.outputChannel.appendLine(`Onboarding ${files.length} document(s)...`);
         vscode.window.showInformationMessage(
-          `Use in Kiro chat: /aidlc knowledge onboard [path]`
+          `Use in the AI chat: /aidlc knowledge onboard [path]`
         );
       }
     } else if (action.label === 'list') {
@@ -289,7 +289,7 @@ export class AidlcQuickCommand {
       }
     } else {
       vscode.window.showInformationMessage(
-        `Use in Kiro chat: /aidlc knowledge ${action.label}`
+        `Use in the AI chat: /aidlc knowledge ${action.label}`
       );
     }
   }

@@ -19,7 +19,11 @@ import { RuleLoader } from './services/ruleLoader';
 import { BunInstaller } from './services/bunInstaller';
 import { GitInstaller } from './services/gitInstaller';
 import { UpdateChecker } from './services/updateChecker';
+import { refreshToolPath } from './services/toolPath';
+import { aidlcBinaryCandidates, INSTALLER_TERMINAL_NAME } from './services/installCommands';
+import { watchInstallerTerminal } from './services/installerWatch';
 import { Intent } from './types';
+import * as fs from 'fs';
 
 let stateManager: StateManager;
 
@@ -56,7 +60,11 @@ function activateInternal(context: vscode.ExtensionContext): void {
   // Track whether the extension is still active when the async restore finishes.
   let extensionActive = true;
   context.subscriptions.push({ dispose: () => { extensionActive = false; } });
-  const variantRestored = ruleLoader.restoreVariant().then((variant) => {
+  // The IDE's PATH is fixed when the app starts, and Reload Window keeps it:
+  // re-add install folders created since then (e.g. by the first setup), before
+  // anything probes `aidlc` or `bun`.
+  const log = (line: string) => outputChannel.appendLine(line);
+  const variantRestored = refreshToolPath(context, log).then(() => ruleLoader.restoreVariant()).then((variant) => {
     if (!extensionActive) { return; }
     updateChecker.setVariant(variant);
     outputChannel.appendLine(
@@ -120,15 +128,81 @@ function activateInternal(context: vscode.ExtensionContext): void {
   // Forces a fresh version check (bypasses cache) so the version is current.
   // Also syncs the active variant into updateChecker so version checks target
   // the correct repo for whichever variant was just installed.
-  const reloadStatusAndViews = async () => {
-    updateChecker.setVariant(ruleLoader.variant);
-    await systemProvider.loadStatus(true);
-    refreshAll();
+  // Calls that arrive while a reload runs are folded into one more reload.
+  let reloading: Promise<void> | null = null;
+  let reloadAgain = false;
+  const reloadStatusAndViews = async (): Promise<void> => {
+    if (reloading) {
+      reloadAgain = true;
+      return reloading;
+    }
+    reloading = (async () => {
+      do {
+        reloadAgain = false;
+        await refreshToolPath(context, log);
+        updateChecker.setVariant(ruleLoader.variant);
+        await systemProvider.loadStatus(true);
+        refreshAll();
+      } while (reloadAgain);
+    })().finally(() => { reloading = null; });
+    return reloading;
   };
+
+  // The installer runs in its own terminal, often left open once it is done:
+  // pick its PATH changes and the new CLI up as soon as it has installed,
+  // without waiting for that terminal (or the IDE) to close.
+  const home = process.env.USERPROFILE ?? process.env.HOME ?? '';
+  context.subscriptions.push(
+    watchInstallerTerminal({
+      window: vscode.window,
+      terminalName: INSTALLER_TERMINAL_NAME,
+      binaryPresent: () => aidlcBinaryCandidates(process.platform, home).some((bin) => fs.existsSync(bin)),
+      onInstalled: () => {
+        log('Installer activity detected: refreshing PATH and the System view.');
+        void reloadStatusAndViews();
+      },
+    })
+  );
+
+  // A setup, update or doctor run may come right after an install made in a
+  // terminal (e.g. "Run Setup Again"): re-read PATH first so it finds the new
+  // tools, and refresh the views once it is done.
+  const withFreshPath = (run: () => Promise<unknown>, reloadAfter = false) => async () => {
+    await refreshToolPath(context, log);
+    try {
+      await run();
+    } finally {
+      if (reloadAfter) { await reloadStatusAndViews(); }
+    }
+  };
+
+  // `aidlc config` run from a terminal (or by another tool) changes the
+  // project's install: show it without a manual refresh.
+  let installChangeTimer: ReturnType<typeof setTimeout> | undefined;
+  const onInstallFilesChanged = () => {
+    if (installChangeTimer !== undefined) { clearTimeout(installChangeTimer); }
+    installChangeTimer = setTimeout(() => {
+      installChangeTimer = undefined;
+      void systemProvider.loadStatus();
+    }, 500);
+  };
+  for (const pattern of [
+    '{.kiro,.aidlc}/tools/data/{aidlc-stamp,harness}.json',
+    'aidlc/spaces/default/memory',
+  ]) {
+    const watcher = vscode.workspace.createFileSystemWatcher(pattern);
+    watcher.onDidCreate(onInstallFilesChanged);
+    watcher.onDidChange(onInstallFilesChanged);
+    watcher.onDidDelete(onInstallFilesChanged);
+    context.subscriptions.push(watcher);
+  }
+  context.subscriptions.push({
+    dispose: () => { if (installChangeTimer !== undefined) { clearTimeout(installChangeTimer); } },
+  });
 
   // Register commands
   const setupCmd = new SetupCommand(ruleLoader, outputChannel, reloadStatusAndViews);
-  const doctorCmd = new DoctorCommand(outputChannel);
+  const doctorCmd = new DoctorCommand(ruleLoader, outputChannel);
   const updateCmd = new UpdateCommand(updateChecker, outputChannel, ruleLoader);
   const startCmd = new StartWorkflowCommand(stateManager, outputChannel);
   const resumeCmd = new ResumeWorkflowCommand(stateManager, outputChannel);
@@ -139,9 +213,16 @@ function activateInternal(context: vscode.ExtensionContext): void {
 
   context.subscriptions.push(
     // Core setup & diagnostics
-    vscode.commands.registerCommand('amadeus-aidlc.setup', () => setupCmd.execute()),
-    vscode.commands.registerCommand('amadeus-aidlc.doctor', () => doctorCmd.execute()),
-    vscode.commands.registerCommand('amadeus-aidlc.doctorExport', () => doctorCmd.executeExport()),
+    // Setup reloads the views itself when it ends (reloadStatusAndViews).
+    vscode.commands.registerCommand('amadeus-aidlc.setup', withFreshPath(() => setupCmd.execute())),
+    vscode.commands.registerCommand('amadeus-aidlc.installCli', withFreshPath(() => setupCmd.installCli())),
+    vscode.commands.registerCommand('amadeus-aidlc.doctor', withFreshPath(() => doctorCmd.execute())),
+    vscode.commands.registerCommand('amadeus-aidlc.doctorExport', withFreshPath(() => doctorCmd.executeExport())),
+    vscode.commands.registerCommand('amadeus-aidlc.copyFix', async (fix?: string) => {
+      if (typeof fix !== 'string' || !fix.trim()) { return; }
+      await vscode.env.clipboard.writeText(fix);
+      vscode.window.showInformationMessage(`Copied fix to clipboard: ${fix}`);
+    }),
 
     // bun install
     vscode.commands.registerCommand('amadeus-aidlc.installBun', async () => {
@@ -160,10 +241,10 @@ function activateInternal(context: vscode.ExtensionContext): void {
     // updateCli       = upgrade the machine-wide `aidlc` binary (`aidlc update`).
     // updateWorkspace = re-apply the installed CLI into this project (`aidlc config`).
     // updateRules     = legacy combined alias: CLI first, THEN workspace.
-    vscode.commands.registerCommand('amadeus-aidlc.checkForUpdates', () => updateCmd.checkForUpdates()),
-    vscode.commands.registerCommand('amadeus-aidlc.updateCli', () => updateCmd.updateCli()),
-    vscode.commands.registerCommand('amadeus-aidlc.updateWorkspace', () => updateCmd.updateWorkspace()),
-    vscode.commands.registerCommand('amadeus-aidlc.updateRules', () => updateCmd.updateRules()),
+    vscode.commands.registerCommand('amadeus-aidlc.checkForUpdates', withFreshPath(() => updateCmd.checkForUpdates())),
+    vscode.commands.registerCommand('amadeus-aidlc.updateCli', withFreshPath(() => updateCmd.updateCli(), true)),
+    vscode.commands.registerCommand('amadeus-aidlc.updateWorkspace', withFreshPath(() => updateCmd.updateWorkspace(), true)),
+    vscode.commands.registerCommand('amadeus-aidlc.updateRules', withFreshPath(() => updateCmd.updateRules(), true)),
 
     // Workflow lifecycle
     vscode.commands.registerCommand('amadeus-aidlc.startWorkflow', () => startCmd.execute()),
@@ -239,7 +320,7 @@ function activateInternal(context: vscode.ExtensionContext): void {
           await vscode.env.clipboard.writeText(chatCmd);
 
           vscode.window.showInformationMessage(
-            `Switched to "${intent.label}". Copied "${chatCmd}" to clipboard — paste in Kiro chat to sync the chat session.`,
+            `Switched to "${intent.label}". Copied "${chatCmd}" to clipboard — paste in the AI chat to sync the chat session.`,
             'OK'
           );
         } catch (error) {
@@ -271,7 +352,8 @@ function activateInternal(context: vscode.ExtensionContext): void {
     // Reference & refresh
     vscode.commands.registerCommand('amadeus-aidlc.openReference', () => referenceCmd.execute()),
     vscode.commands.registerCommand('amadeus-aidlc.refreshViews', () => {
-      systemProvider.loadStatus();
+      // A user refresh re-detects the CLI: it may have been (un)installed in a terminal.
+      systemProvider.loadStatus(true);
       refreshAll();
     }),
     vscode.commands.registerCommand('amadeus-aidlc.copyAndContinue', () => startCmd.continueWorkflow()),
@@ -364,6 +446,19 @@ function activateInternal(context: vscode.ExtensionContext): void {
   intentsJsonWatcher.onDidCreate(onStateChange);
   context.subscriptions.push(intentsJsonWatcher);
 
+  // Watch the framework's plugin data files (in every engine dir, like the
+  // install watcher above) so the System panel's Plugins row updates when a
+  // plugin is composed or removed. Only the plugin inventory is re-read;
+  // harness.json changes already trigger a full loadStatus above.
+  const pluginDataWatcher = vscode.workspace.createFileSystemWatcher(
+    '{.kiro,.aidlc}/tools/data/{plugin-*,stage-graph,aidlc-manifest}.json'
+  );
+  const onPluginDataChange = () => { void systemProvider.reloadPlugins(); };
+  pluginDataWatcher.onDidChange(onPluginDataChange);
+  pluginDataWatcher.onDidCreate(onPluginDataChange);
+  pluginDataWatcher.onDidDelete(onPluginDataChange);
+  context.subscriptions.push(pluginDataWatcher);
+
   outputChannel.appendLine('AIDLC Studio activated.');
 
   // Show welcome page on first install (or if setting is enabled)
@@ -443,6 +538,6 @@ async function checkSetupAndResume(
   if (action === 'Copy Continue Command') {
     const continueCmd = `/aidlc please continue the workflow for the "${state.intent.label}" intent${currentStage ? ` from stage ${currentStage.id} (${currentStage.name})` : ''}`;
     await vscode.env.clipboard.writeText(continueCmd);
-    vscode.window.showInformationMessage('Copied to clipboard. Paste in Kiro chat to continue.');
+    vscode.window.showInformationMessage('Copied to clipboard. Paste in the AI chat to continue.');
   }
 }

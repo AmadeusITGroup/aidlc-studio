@@ -120,17 +120,17 @@ export class DocsPanel {
   <h2>Getting Started</h2>
 
   <h3>1. Initial Setup</h3>
-  <p>Look at the <strong>System</strong> panel in the sidebar. If Setup shows "Not installed", click it. The extension will:</p>
+  <p>Look at the <strong>System</strong> panel in the sidebar. If Setup in its Workspace section shows "Not set up", click it. The extension will:</p>
   <ol>
-    <li>Install <code>bun</code> (JavaScript runtime for AIDLC hooks) if missing</li>
+    <li>Install <code>bun</code> (JavaScript runtime for AIDLC hooks) if missing, for AI-DLC versions that run on it (the AWS native install does not)</li>
     <li>Install the AI-DLC framework for your chosen variant</li>
-    <li>Copy the framework into your workspace (<code>.kiro/</code> and <code>aidlc/</code>)</li>
+    <li>Copy the framework into your workspace (<code>aidlc/</code> plus <code>.kiro/</code> for Kiro, or <code>.github/</code> and <code>.aidlc/</code> for GitHub Copilot)</li>
     <li>Run <code>/aidlc --doctor</code> to verify everything works</li>
   </ol>
 
   <div class="tip">
     <div class="tip-label">Tip</div>
-    After setup, all four System items should be green. If any are red, click them to fix.
+    After setup, the Machine and Workspace rows should be green. If anything is missing, click the row with the wrench icon to fix it.
   </div>
 
   <h3>2. Start a Workflow</h3>
@@ -139,7 +139,7 @@ export class DocsPanel {
     <li>Click <strong>"Start New Workflow"</strong> in the Workflow Progress panel</li>
     <li>Describe what you want to build</li>
     <li>Optionally pick a scope (or let AIDLC auto-detect)</li>
-    <li>The command is copied to your clipboard — paste it in Kiro chat</li>
+    <li>The command is copied to your clipboard — paste it in the AI chat</li>
     <li>The framework takes over from there</li>
   </ol>
 
@@ -167,7 +167,7 @@ export class DocsPanel {
   <div class="card-grid">
     <div class="card">
       <div class="card-title">System</div>
-      <div class="card-desc">Setup status, bun, health check, version with auto-update, analytics dashboard, and this documentation. Every item is click-to-act.</div>
+      <div class="card-desc">A Machine section (Git, bun when this AI-DLC needs it, the aidlc CLI, Machine Health) and a Workspace section (Setup, AIDLC Framework version, installed AI-DLC plugins, Workspace Health), then the analytics dashboard and this documentation. Each row has its own icon, coloured by its status; only rows that do something show a button on the right when you hover over them. While the CLI, or bun for an AI-DLC version that needs it, is missing, Machine Health becomes Set Up My Machine. The Health and AIDLC Framework rows have buttons to run the health check and refresh the workspace. A newer CLI is shown on Installed CLI and under Machine Health; Machine Health warns when the workspace framework is newer than the CLI.</div>
     </div>
     <div class="card">
       <div class="card-title">Workflow Progress</div>
@@ -211,7 +211,8 @@ export class DocsPanel {
   <h3>Setup & System</h3>
   <table>
     <tr><th>Command</th><th>What it does</th></tr>
-    <tr><td><code>Set Up AIDLC in Workspace</code></td><td>One-click framework installation</td></tr>
+    <tr><td><code>Set Up AIDLC Workspace</code></td><td>One-click workspace setup (installs the aidlc CLI first if missing)</td></tr>
+    <tr><td><code>Set Up My Machine</code></td><td>Install the aidlc CLI and, when the AI-DLC version needs it, bun, on this machine only</td></tr>
     <tr><td><code>/aidlc --doctor</code></td><td>Run health check</td></tr>
     <tr><td><code>/aidlc --doctor --export</code></td><td>Export diagnostic report</td></tr>
     <tr><td><code>Check for Updates</code></td><td>Check if newer version is available</td></tr>
@@ -285,7 +286,7 @@ export class DocsPanel {
     <li>All artifacts are stored in the intent's record directory</li>
   </ol>
 
-  <h3>Key Commands in Kiro Chat</h3>
+  <h3>Key Commands in the AI Chat</h3>
   <table>
     <tr><th>Command</th><th>What it does</th></tr>
     <tr><td><code>/aidlc Build a REST API</code></td><td>Start with auto-detect scope</td></tr>
@@ -317,10 +318,10 @@ export class DocsPanel {
   <h3>File Locations</h3>
   <table>
     <tr><th>Path</th><th>What</th></tr>
-    <tr><td><code>.kiro/skills/aidlc/</code></td><td>AIDLC skill definition (makes /aidlc work)</td></tr>
-    <tr><td><code>.kiro/tools/</code></td><td>Framework bun-based CLI tools</td></tr>
-    <tr><td><code>.kiro/hooks/</code></td><td>Framework hooks (audit, sensors, gates)</td></tr>
-    <tr><td><code>.kiro/agents/</code></td><td>14 agent persona definitions</td></tr>
+    <tr><td><code>.kiro/skills/aidlc/</code> (Kiro) · <code>.github/skills/aidlc/</code> (GitHub Copilot)</td><td>AIDLC skill definition (makes /aidlc work)</td></tr>
+    <tr><td><code>.kiro/tools/</code> · <code>.aidlc/tools/</code></td><td>Framework bun-based CLI tools</td></tr>
+    <tr><td><code>.kiro/hooks/</code> · <code>.aidlc/hooks/</code></td><td>Framework hooks (audit, sensors, gates)</td></tr>
+    <tr><td><code>.kiro/agents/</code> · <code>.aidlc/agents/</code> (Copilot also gets <code>.github/agents/</code>)</td><td>14 agent persona definitions</td></tr>
     <tr><td><code>aidlc/spaces/default/intents/</code></td><td>Intent record directories</td></tr>
     <tr><td><code>aidlc/spaces/default/intents/active-intent</code></td><td>Pointer to current intent</td></tr>
     <tr><td><code>aidlc/spaces/default/intents/intents.json</code></td><td>Intent metadata list</td></tr>

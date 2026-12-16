@@ -1,4 +1,5 @@
 import * as vscode from 'vscode';
+import { compareSemver } from './aidlcInstallReader';
 
 /**
  * Install method differs by variant. Each variant installs via its OWN
@@ -32,7 +33,7 @@ export type InstallMethod =
  * Which doctor command verifies this variant's install, per each variant's
  * official README:
  * - 'native': `aidlc doctor` (AWS native binary install).
- * - 'bun-tool': `bun .kiro/tools/aidlc-utility.ts doctor` (Amadeus / custom
+ * - 'bun-tool': `bun <engine dir>/tools/aidlc-utility.ts doctor` (Amadeus / custom
  *   clone layouts, which ship the Bun tool and have no `aidlc` binary).
  * Derived from the variant directly so it stays correct independent of
  * installMethod.
@@ -40,14 +41,47 @@ export type InstallMethod =
 export type DoctorMode = 'native' | 'bun-tool';
 
 /**
- * AI-DLC harness names. A harness is the IDE/agent integration the framework
- * is projected into. The two upstreams differ in what they support:
- * - AWS (awslabs/aidlc-workflows): claude, kiro, kiro-ide, codex, cursor,
- *   opencode, copilot. We use kiro-ide (Kiro) and copilot (VS Code).
- * - Amadeus (Amadeus-xDLC/amadeus-aidlc 2.10): kiro-ide (Kiro IDE), kiro
- *   (Kiro CLI) and copilot (GitHub Copilot in VS Code).
+ * AI-DLC harness ids, as a project stores them (the `distribution` in its
+ * `aidlc-stamp.json` / `harness.json`). A harness is the IDE/agent
+ * integration the framework is projected into. Studio supports:
+ * - kiro-ide: Kiro IDE (and Kiro CLI v3);
+ * - kiro: Kiro CLI V2;
+ * - copilot: GitHub Copilot in VS Code.
+ * The ids never change, but from core 2.11.4 the names typed after
+ * `aidlc config --harness` do: `kiro` (id kiro-ide), `kiro-v2` (id kiro) and
+ * `copilot`; `kiro-ide` is still accepted. Studio types the host IDE's
+ * harness (kiro-ide or copilot, which every release accepts) to set it up;
+ * a project with one harness is refreshed without `--harness`, so the CLI
+ * keeps its own, and one with several harnesses is refreshed by name
+ * (harnessCliName).
+ * Core ships more harnesses (claude, codex, cursor, opencode) that Studio
+ * does not set up; which ones a variant installs is its supportedHarnesses.
  */
 export type AidlcHarness = 'kiro-ide' | 'kiro' | 'copilot';
+
+/**
+ * Names to show for a harness that is not installed yet (an installed one
+ * shows the product name its `harness.json` records).
+ */
+export const HARNESS_LABELS: Record<AidlcHarness, string> = {
+  'kiro-ide': 'Kiro IDE',
+  kiro: 'Kiro CLI',
+  copilot: 'GitHub Copilot',
+};
+
+/**
+ * The name to type after `aidlc config --harness` for a recorded harness id,
+ * for the CLI at `cliVersion`. Ids and names match, except Kiro CLI V2: from
+ * core 2.11.4 id `kiro` is typed `kiro-v2`, and `kiro` means Kiro IDE.
+ * `kiro-ide` is accepted by every release, so it is typed as is. Only the
+ * leading `X.Y.Z` of the version counts. Null for id `kiro` when the version
+ * is unknown: typing the wrong name would switch the project to Kiro IDE.
+ */
+export function harnessCliName(id: string, cliVersion: string | null): string | null {
+  if (id !== 'kiro') { return id; }
+  if (cliVersion === null || !/\d+\.\d+\.\d+/.test(cliVersion)) { return null; }
+  return compareSemver(cliVersion, '2.11.4') >= 0 ? 'kiro-v2' : 'kiro';
+}
 
 export interface AidlcVariant {
   id: string;
@@ -63,8 +97,9 @@ export interface AidlcVariant {
   branch: string;
   distPath: string;
   /**
-   * Harnesses this variant actually ships. The first entry is the default
-   * fallback when the host IDE's harness isn't supported by the variant.
+   * Harnesses this variant actually ships, as stored harness ids. The first
+   * entry is the default fallback when the host IDE's harness isn't supported
+   * by the variant.
    */
   supportedHarnesses: AidlcHarness[];
 }
@@ -111,13 +146,46 @@ export const AIDLC_VARIANTS: AidlcVariant[] = [
     // to satisfy the shared AidlcVariant shape; the 'amadeus-cli' path never
     // reads it. (It is still live for the custom 'git-clone-copy' fork path.)
     distPath: 'dist/kiro-ide',
-    // README: kiro-ide (Kiro IDE), kiro (Kiro CLI), copilot (GitHub Copilot
-    // in VS Code). The first entry is the fallback for an unknown host.
+    // Stored harness ids: kiro-ide (Kiro IDE / Kiro CLI v3), kiro (Kiro CLI
+    // V2), copilot (GitHub Copilot in VS Code); a 2.11.4+ CLI types them
+    // kiro, kiro-v2, copilot (see AidlcHarness). The first entry is the
+    // fallback for an unknown host.
     supportedHarnesses: ['kiro-ide', 'kiro', 'copilot'],
   },
 ];
 
 export const DEFAULT_VARIANT_ID = 'aws';
+
+/**
+ * The first release from which a CLI install (amadeus-cli) needs no bun; null
+ * while every release still does. ON HOLD: from core 2.11.4 the `aidlc` CLI runs
+ * its hooks, tools and sensors itself, but a plugin shipped with that variant
+ * still runs a bun script in build-and-test (its SDL scan). Set this to the
+ * first release without that script once the fix is merged upstream. Only the
+ * leading `X.Y.Z` counts.
+ */
+export const BUN_NOT_NEEDED_FROM: string | null = null;
+
+/**
+ * Whether a variant needs bun on the machine, given the AI-DLC versions in use
+ * (the installed CLI, the workspace framework; null when unknown).
+ * - A native install (AWS) never calls bun.
+ * - A copied AI-DLC (git-clone-copy, repo-installer) runs its hooks and tools
+ *   on bun.
+ * - A CLI install (amadeus-cli) needs it while BUN_NOT_NEEDED_FROM is null;
+ *   then only when a known version is older than it. With no known version
+ *   there is no CLI yet: its installer installs a current release.
+ */
+export function variantNeedsBun(
+  variant: Pick<AidlcVariant, 'installMethod'>,
+  ...versions: (string | null | undefined)[]
+): boolean {
+  if (variant.installMethod === 'native-installer') { return false; }
+  if (variant.installMethod !== 'amadeus-cli') { return true; }
+  const from = BUN_NOT_NEEDED_FROM;
+  if (from === null) { return true; }
+  return versions.some((v) => !!v && /\d+\.\d+\.\d+/.test(v) && compareSemver(v, from) < 0);
+}
 
 /**
  * Get a variant by id, applying a custom rulesSource URL override if set.
@@ -168,17 +236,22 @@ export function getDefaultVariant(): AidlcVariant {
 }
 
 /**
- * The harness that matches the host IDE this extension is running in:
- * Kiro IDE -> "kiro-ide", VS Code (and any other host) -> "copilot".
+ * The harness id that matches the host IDE this extension is running in:
+ * Kiro IDE -> "kiro-ide", VS Code (stable, Insiders, OSS builds) and any
+ * other host -> "copilot".
  *
  * NOTE: this is the one place the extension intentionally inspects the host
  * IDE. It is a functional requirement (the correct harness runtime differs by
  * IDE), not cosmetic branding — no user-facing text names the IDE.
  */
-export function detectHostHarness(appName: string = vscode.env.appName): AidlcHarness {
-  // vscode.env.appName is "Kiro" in Kiro IDE and "Visual Studio Code"
-  // (or "Visual Studio Code - Insiders") in VS Code.
-  return /kiro/i.test(appName) ? 'kiro-ide' : 'copilot';
+export function detectHostHarness(
+  appName: string = vscode.env.appName,
+  uriScheme: string = vscode.env.uriScheme
+): AidlcHarness {
+  // Kiro: appName "Kiro", uriScheme "kiro". VS Code: appName "Visual Studio
+  // Code" / "Visual Studio Code - Insiders", uriScheme "vscode" /
+  // "vscode-insiders". Either signal naming Kiro is enough.
+  return /kiro/i.test(appName ?? '') || /kiro/i.test(uriScheme ?? '') ? 'kiro-ide' : 'copilot';
 }
 
 /**
@@ -193,9 +266,10 @@ export function detectHostHarness(appName: string = vscode.env.appName): AidlcHa
  */
 export function resolveHarness(
   variant: AidlcVariant,
-  appName: string = vscode.env.appName
+  appName: string = vscode.env.appName,
+  uriScheme: string = vscode.env.uriScheme
 ): { harness: AidlcHarness; fellBack: boolean } {
-  const host = detectHostHarness(appName);
+  const host = detectHostHarness(appName, uriScheme);
   if (variant.supportedHarnesses.includes(host)) {
     return { harness: host, fellBack: false };
   }

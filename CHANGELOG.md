@@ -7,6 +7,92 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-12-16
+
+### Added
+
+- Setup offers several harnesses (Kiro IDE, GitHub Copilot) for one project
+  when the installed `aidlc` CLI sets them up together, and offers to add
+  another harness to an installed project. The CLI answers through a dry run.
+  When the CLI keeps harnesses apart, Setup says so and leaves the project as
+  it is. The buttons name the harness they set up.
+- The System view has a Machine section (Git, bun when needed, Installed CLI,
+  Machine Health) and a Workspace section (Setup, AIDLC Framework, Plugins,
+  Workspace Health). Each row has its own icon, coloured by its status. Only
+  rows that do something show a button on hover; status rows do nothing when
+  clicked.
+- New Set Up My Machine command: installs the `aidlc` CLI and, when needed,
+  bun, without setting the workspace up. While one of them is missing,
+  Machine Health becomes Set Up My Machine.
+- A newer CLI release shows on the Installed CLI row ("1.2.3 (1.3.0
+  available)") with an update button, and as an info line under Machine
+  Health. Machine Health warns when the workspace's AIDLC Framework is newer
+  than the installed CLI.
+- Plugins row listing the AI-DLC plugins composed into the workspace, with
+  their versions. Plugins shipped with the framework release are grouped
+  under Bundled.
+- The Health rows show the last `aidlc doctor` result and list the checks
+  that need attention. Doctor warnings also show in a notification, and a
+  check's fix command is copied by clicking it.
+- For contributors: `scripts/reset-test-machine.sh` and `.ps1` put a test
+  machine back to "AI-DLC never installed". With `--project` / `-Project`,
+  they also remove what `aidlc config` wrote in a test project.
+
+### Changed
+
+- First setup with no `aidlc` CLI: Setup waits for the official installer
+  terminal and sets the workspace up in the same run. The terminal closes by
+  itself when the install succeeds and stays open on a failure. Before,
+  Setup stopped after launching the installer and had to be run again.
+- No IDE restart after installing: Studio picks up the PATH changes the
+  installers made, for the window and for new terminals. It reloads PATH and
+  the System view as soon as the CLI appears or an installer command ends,
+  and Setup, Update and Doctor re-read PATH before they run. From the login
+  shell's PATH, only the folders holding a tool AI-DLC runs are added.
+- Setup installs the harness matching the editor on a new project.
+  Reinstall and Update Workspace keep the project's installed harness.
+- Setup on a workspace that is already set up installs only what the
+  machine is missing.
+- The AWS install no longer installs bun, and the System view shows the bun
+  row only when the AI-DLC in use needs bun. Installs through the `aidlc`
+  CLI of the Amadeus variant still need it.
+- Switching intent runs `aidlc engine intent switch` when the `aidlc` CLI is
+  installed, so it works without bun. A copied AI-DLC keeps its bun tool.
+- Update Workspace and Refresh Workspace use the same wording, and skip the
+  confirmation when the dry run shows nothing to change.
+- Messages say "the AI chat" instead of "Kiro chat".
+
+### Fixed
+
+- Projects set up for GitHub Copilot are detected as installed (#19).
+- VS Code Insiders and OSS builds are recognized.
+- When `aidlc config` refuses a change and explains why (several harnesses,
+  a harness the project does not use, a project set up with a newer AI-DLC,
+  harnesses that cannot coexist), Setup shows the CLI's message as-is,
+  without retrying or rerunning the installer.
+- Update Workspace no longer reports locally edited files when the CLI's
+  plan counts no conflict (`conflict=0`).
+- The CLI update check reports an available update when `aidlc update
+  --check` exits with code 5, instead of an unknown latest version.
+- Doctor results come from `aidlc doctor --json` (the text output is still
+  read for older CLIs).
+- A missing `aidlc` CLI fails Machine Health and leaves Setup not done.
+  Refresh re-detects the CLI, and a leftover settings file is no longer taken
+  for an install.
+- The Installed CLI row names the CLI that is installed: an AWS CLI used in
+  a Kiro project is no longer shown as Amadeus.
+- Windows: Studio finds `aidlc.exe` as well as `aidlc.cmd`, the PowerShell
+  installer one-liner runs when Studio streams it, and intent switch keeps
+  Windows paths intact.
+
+### Security
+
+- Build and test dependencies updated to clear the npm audit critical and
+  high findings (vitest 4, @vscode/vsce 4, and refreshed transitive
+  packages). The extension ships no runtime dependencies.
+
+## [1.0.0] - 2026-11-16
+
 ### Changed
 
 - Open-source readiness: rewrote `README.md`, added `CODE_OF_CONDUCT.md`,
@@ -61,7 +147,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Read-only companion over AI-DLC framework files the extension reads
   framework state and never writes to framework or user project files.
 
-[Unreleased]: https://github.com/AmadeusITGroup/aidlc-studio/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/AmadeusITGroup/aidlc-studio/compare/v1.0.1...HEAD
+[1.0.1]: https://github.com/AmadeusITGroup/aidlc-studio/compare/v1.0.0...v1.0.1
+[1.0.0]: https://github.com/AmadeusITGroup/aidlc-studio/compare/v0.9.0...v1.0.0
 [0.3.0]: https://github.com/AmadeusITGroup/aidlc-studio/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/AmadeusITGroup/aidlc-studio/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/AmadeusITGroup/aidlc-studio/releases/tag/v0.1.0
