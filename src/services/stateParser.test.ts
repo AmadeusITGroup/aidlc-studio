@@ -1,11 +1,45 @@
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { StateParser } from './stateParser';
 
-vi.mock('vscode', () => ({
-  workspace: {
-    asRelativePath: () => 'aidlc/spaces/default/intents/example/aidlc-state.md',
-  },
-}));
+// In-memory file system: path -> file content. Directories are implied by file paths.
+const files = new Map<string, string>();
+
+vi.mock('vscode', () => {
+  const FileType = { File: 1, Directory: 2 };
+  const notFound = (path: string) => Object.assign(new Error(`ENOENT: ${path}`), { code: 'FileNotFound' });
+  const isDir = (path: string) => [...files.keys()].some((f) => f.startsWith(`${path}/`));
+  return {
+    FileType,
+    Uri: {
+      joinPath: (base: { path: string }, ...segments: string[]) => ({ path: [base.path, ...segments].join('/') }),
+    },
+    workspace: {
+      asRelativePath: () => 'aidlc/spaces/default/intents/example/aidlc-state.md',
+      fs: {
+        readFile: async (uri: { path: string }) => {
+          const content = files.get(uri.path);
+          if (content === undefined) { throw notFound(uri.path); }
+          return Buffer.from(content, 'utf-8');
+        },
+        stat: async (uri: { path: string }) => {
+          if (files.has(uri.path)) { return { type: FileType.File }; }
+          if (isDir(uri.path)) { return { type: FileType.Directory }; }
+          throw notFound(uri.path);
+        },
+        readDirectory: async (uri: { path: string }) => {
+          if (!isDir(uri.path)) { throw notFound(uri.path); }
+          const children = new Map<string, number>();
+          for (const f of files.keys()) {
+            if (!f.startsWith(`${uri.path}/`)) { continue; }
+            const rest = f.slice(uri.path.length + 1).split('/');
+            children.set(rest[0], rest.length > 1 ? FileType.Directory : FileType.File);
+          }
+          return [...children.entries()];
+        },
+      },
+    },
+  };
+});
 
 describe('StateParser', () => {
   it('parses project details and stage progress', () => {
@@ -120,5 +154,70 @@ describe('StateParser', () => {
 
     expect(state?.stages[0].id).toBe('3.5');
     expect(state?.stages[0].name).toBe('Code Generation');
+  });
+});
+
+describe('StateParser.findActiveState', () => {
+  const workspace = { path: '/ws' } as import('vscode').Uri;
+  const intentsDir = '/ws/aidlc/spaces/default/intents';
+  const statePath = (dir: string) => `${intentsDir}/${dir}/aidlc-state.md`;
+  const writeIntents = (entries: Array<{ dirName: string; status: string }>) =>
+    files.set(`${intentsDir}/intents.json`, JSON.stringify(entries.map((e) => ({ slug: e.dirName, ...e }))));
+
+  beforeEach(() => {
+    files.clear();
+  });
+
+  it('returns null when every intent is archived and there is no pointer', async () => {
+    files.set(statePath('260101-alpha'), '# state');
+    files.set(statePath('260201-beta'), '# state');
+    writeIntents([
+      { dirName: '260101-alpha', status: 'archived' },
+      { dirName: '260201-beta', status: 'Archived' },
+    ]);
+
+    expect(await new StateParser().findActiveState(workspace)).toBeNull();
+  });
+
+  it('skips archived intents and returns the newest non-archived one', async () => {
+    files.set(statePath('260101-alpha'), '# state');
+    files.set(statePath('260201-beta'), '# state');
+    writeIntents([
+      { dirName: '260101-alpha', status: 'active' },
+      { dirName: '260201-beta', status: 'archived' },
+    ]);
+
+    const result = await new StateParser().findActiveState(workspace);
+    expect(result?.path).toBe(statePath('260101-alpha'));
+  });
+
+  it('uses the active-intent pointer when present', async () => {
+    files.set(statePath('260101-alpha'), '# state');
+    files.set(statePath('260201-beta'), '# state');
+    files.set(`${intentsDir}/active-intent`, '260101-alpha\n');
+    writeIntents([
+      { dirName: '260101-alpha', status: 'active' },
+      { dirName: '260201-beta', status: 'active' },
+    ]);
+
+    const result = await new StateParser().findActiveState(workspace);
+    expect(result?.path).toBe(statePath('260101-alpha'));
+  });
+
+  it('keeps the newest-folder fallback when intents.json is missing', async () => {
+    files.set(statePath('260101-alpha'), '# state');
+    files.set(statePath('260201-beta'), '# state');
+
+    const result = await new StateParser().findActiveState(workspace);
+    expect(result?.path).toBe(statePath('260201-beta'));
+  });
+
+  it('keeps the newest-folder fallback when intents.json is invalid', async () => {
+    files.set(statePath('260101-alpha'), '# state');
+    files.set(statePath('260201-beta'), '# state');
+    files.set(`${intentsDir}/intents.json`, '{ not json');
+
+    const result = await new StateParser().findActiveState(workspace);
+    expect(result?.path).toBe(statePath('260201-beta'));
   });
 });
