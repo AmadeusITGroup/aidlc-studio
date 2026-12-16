@@ -366,6 +366,8 @@ export class StateParser {
 
   /**
    * Find the active state file. Uses the active-intent file to know which intent is current.
+   * Without a pointer, falls back to the newest non-archived intent with a state file,
+   * or null when every intent is archived (matching `aidlc engine intent list`).
    */
   async findActiveState(workspaceUri: vscode.Uri): Promise<vscode.Uri | null> {
     // First try reading the active-intent pointer
@@ -392,11 +394,15 @@ export class StateParser {
       }
     }
 
-    // Fallback: scan for most recent intent
+    // Fallback: scan for the most recent intent that is not archived.
+    // Archived intents are never current: the engine clears the active-intent
+    // pointer on archive, so treating them as active would contradict it.
+    const archivedDirs = await this.readArchivedIntentDirs(intentsDir);
     try {
       const entries = await vscode.workspace.fs.readDirectory(intentsDir);
       const intentDirs = entries
         .filter(([name, type]) => type === vscode.FileType.Directory && !name.startsWith('.'))
+        .filter(([name]) => !archivedDirs.has(name))
         .map(([name]) => name)
         .sort()
         .reverse();
@@ -415,6 +421,32 @@ export class StateParser {
     }
 
     return null;
+  }
+
+  /**
+   * Read the directory names of intents marked "archived" in intents.json.
+   * Returns an empty set when intents.json is missing or unreadable, so the
+   * fallback scan keeps its previous behaviour in that case.
+   */
+  private async readArchivedIntentDirs(intentsDir: vscode.Uri): Promise<Set<string>> {
+    const archived = new Set<string>();
+    try {
+      const raw = await vscode.workspace.fs.readFile(vscode.Uri.joinPath(intentsDir, 'intents.json'));
+      const list: unknown = JSON.parse(Buffer.from(raw).toString('utf-8'));
+      if (Array.isArray(list)) {
+        for (const entry of list as Array<{ dirName?: unknown; status?: unknown }>) {
+          if (
+            typeof entry?.dirName === 'string' &&
+            String(entry.status).toLowerCase() === 'archived'
+          ) {
+            archived.add(entry.dirName);
+          }
+        }
+      }
+    } catch {
+      // intents.json missing or invalid: no archived filter
+    }
+    return archived;
   }
 
   /**

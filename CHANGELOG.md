@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Archived intents are no longer shown as active. When the `active-intent`
+  pointer is missing, the fallback scan now skips intents marked `archived` in
+  `intents.json` and reports no active intent when none remain, matching
+  `aidlc engine intent list`.
+
 ## [1.0.1] - 2026-12-16
 
 ### Added
