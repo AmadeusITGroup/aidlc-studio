@@ -1,13 +1,17 @@
-import { describe, expect, it } from 'vitest';
+import { spawnSync } from 'child_process';
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   aidlcBinaryCandidates,
   amadeusInstallNextSteps,
   amadeusManualInstallHint,
   buildAccessProbeCommand,
   buildAmadeusInstallerTerminal,
+  buildInstallerTerminalLine,
   buildNativeInstallCommand,
   buildRepoInstallerCommand,
-  closeTerminalOnSuccess,
   configRefusalLine,
   configStoppedOnPurpose,
   doctorReportsInteractiveOnlyPath,
@@ -155,13 +159,82 @@ describe('buildAmadeusInstallerTerminal (README section 1)', () => {
   });
 });
 
-describe('closeTerminalOnSuccess', () => {
-  it('exits the terminal only when the installer succeeds', () => {
-    expect(closeTerminalOnSuccess('linux', 'bash <(curl -fsSL u)')).toBe('bash <(curl -fsSL u) && exit');
-    expect(closeTerminalOnSuccess('darwin', 'x')).toBe('x && exit');
-    expect(closeTerminalOnSuccess('win32', 'x; Remove-Item $f')).toBe(
-      'x; Remove-Item $f; if ($LASTEXITCODE -eq 0) { exit }'
+describe('buildInstallerTerminalLine (exits the terminal only when the install succeeds)', () => {
+  const urls = { unix: 'https://x/install-aidlc.sh', windows: 'https://x/install-aidlc.ps1' };
+
+  it('Windows: the README command, then exit when $LASTEXITCODE is 0', () => {
+    expect(buildInstallerTerminalLine('win32', urls)).toBe(
+      `${buildAmadeusInstallerTerminal('win32', urls).command}; if ($LASTEXITCODE -eq 0) { exit }`
     );
+  });
+
+  it('macOS and Linux: downloads to a temp file, runs it, deletes it, exits only on success', () => {
+    for (const platform of ['darwin', 'linux'] as const) {
+      expect(buildInstallerTerminalLine(platform, urls)).toBe(
+        'f="$(mktemp "${TMPDIR:-/tmp}/install-aidlc.XXXXXX")" && ' +
+          'curl -fsSL https://x/install-aidlc.sh -o "$f" && bash "$f"; ' +
+          's=$?; rm -f "$f"; [ "$s" -eq 0 ] && exit'
+      );
+      // Never the process substitution, whose failed download looks like a success.
+      expect(buildInstallerTerminalLine(platform, urls)).not.toContain('<(');
+    }
+  });
+
+  it('skipBun passes only the bun skip flag to the installer', () => {
+    expect(buildInstallerTerminalLine('linux', urls, { skipBun: true })).toContain('bash "$f" --skip-bun;');
+    expect(buildInstallerTerminalLine('win32', urls, { skipBun: true })).toContain('-File $f -SkipBun;');
+  });
+
+  // Runs the real line in /bin/bash (macOS ships bash 3.2), with file:// URLs
+  // so no network is needed. The line is followed by `echo STILL_OPEN`, which
+  // only runs when the line did not exit the shell, i.e. the terminal stays open.
+  describe.skipIf(process.platform === 'win32')('in bash', () => {
+    let dir: string;
+    let tmp: string;
+    beforeEach(() => {
+      dir = fs.mkdtempSync(path.join(os.tmpdir(), 'installer-line-'));
+      tmp = path.join(dir, 'tmp');
+      fs.mkdirSync(tmp);
+    });
+    afterEach(() => { fs.rmSync(dir, { recursive: true, force: true }); });
+
+    const writeInstaller = (body: string): string => {
+      const file = path.join(dir, 'install-aidlc.sh');
+      fs.writeFileSync(file, `#!/usr/bin/env bash\n${body}\n`);
+      return `file://${file}`;
+    };
+    const runLine = (unixUrl: string, options: { skipBun?: boolean } = {}) => {
+      const line = buildInstallerTerminalLine('linux', { unix: unixUrl, windows: 'unused' }, options);
+      const result = spawnSync('/bin/bash', ['-c', `${line}\necho STILL_OPEN`], {
+        encoding: 'utf8',
+        env: { PATH: process.env.PATH, HOME: dir, TMPDIR: tmp },
+      });
+      return { stdout: result.stdout, stderr: result.stderr, leftovers: fs.readdirSync(tmp) };
+    };
+
+    it('a failed download (no network, HTTP 404) keeps the terminal open with the error', () => {
+      const ran = path.join(dir, 'ran');
+      writeInstaller(`touch "${ran}"`);
+      const { stdout, stderr, leftovers } = runLine(`file://${path.join(dir, 'missing.sh')}`);
+      expect(stdout).toContain('STILL_OPEN');
+      expect(stderr).toMatch(/curl/i);
+      expect(fs.existsSync(ran)).toBe(false);
+      expect(leftovers).toEqual([]);
+    });
+
+    it('a failed install keeps the terminal open', () => {
+      const { stdout, leftovers } = runLine(writeInstaller('echo installing; exit 3'));
+      expect(stdout).toContain('installing');
+      expect(stdout).toContain('STILL_OPEN');
+      expect(leftovers).toEqual([]);
+    });
+
+    it('a successful install closes the terminal and passes the installer its flags', () => {
+      const { stdout, leftovers } = runLine(writeInstaller('echo "args: $*"'), { skipBun: true });
+      expect(stdout).toContain('args: --skip-bun');
+      expect(stdout).not.toContain('STILL_OPEN');
+      expect(leftovers).toEqual([]);
+    });
   });
 });
 

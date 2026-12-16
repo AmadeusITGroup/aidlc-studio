@@ -78,6 +78,9 @@ export interface InstallerTerminal {
  *  - macOS / Linux: `bash <(curl -fsSL <url>)`. Process substitution needs
  *    bash, so the terminal is bash (not sh).
  *
+ * `command` is the README command, shown to the user for a manual install.
+ * The line Studio sends to the terminal is buildInstallerTerminalLine.
+ *
  * No skip flags by default: the README base command has none. `skipBun` adds
  * `--skip-bun` / `-SkipBun`, for when the release it installs needs no bun
  * (BUN_NOT_NEEDED_FROM in variants.ts; on hold, so no caller sets it yet).
@@ -106,14 +109,36 @@ export function buildAmadeusInstallerTerminal(
 }
 
 /**
- * The installer command, made to exit its terminal when the installer
- * succeeds: the terminal then closes by itself and Setup carries on. On
- * failure the terminal stays open, so the error can be read.
+ * The line Studio sends to the installer terminal: the installer, made to
+ * exit its terminal only when it succeeds. The terminal then closes by itself
+ * and Setup carries on. On failure the terminal stays open, so the error can
+ * be read.
+ *
+ *  - Windows: the README command, then `exit` when `$LASTEXITCODE` is 0. A
+ *    failed download leaves no script, so `powershell -File` fails too.
+ *  - macOS / Linux: NOT the README's `bash <(curl ...)`. When curl fails (no
+ *    network, HTTP 404), the process substitution is empty: bash runs an
+ *    empty script and exits 0, so the terminal would close on a failure.
+ *    Like the Windows command, it downloads the script to a temp file first,
+ *    runs it only when the download worked, deletes it, and exits only when
+ *    both steps succeeded. The script runs in the same bash with the same
+ *    terminal, so the installer's prompts work as with the README command.
  */
-export function closeTerminalOnSuccess(platform: NodeJS.Platform, command: string): string {
-  return platform === 'win32'
-    ? `${command}; if ($LASTEXITCODE -eq 0) { exit }`
-    : `${command} && exit`;
+export function buildInstallerTerminalLine(
+  platform: NodeJS.Platform,
+  urls: { unix: string; windows: string },
+  options: { skipBun?: boolean } = {}
+): string {
+  if (platform === 'win32') {
+    const { command } = buildAmadeusInstallerTerminal(platform, urls, options);
+    return `${command}; if ($LASTEXITCODE -eq 0) { exit }`;
+  }
+  return (
+    'f="$(mktemp "${TMPDIR:-/tmp}/install-aidlc.XXXXXX")" && ' +
+    `curl -fsSL ${urls.unix} -o "$f" && ` +
+    `bash "$f"${options.skipBun ? ' --skip-bun' : ''}; ` +
+    's=$?; rm -f "$f"; [ "$s" -eq 0 ] && exit'
+  );
 }
 
 /**

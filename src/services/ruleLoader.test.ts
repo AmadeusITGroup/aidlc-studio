@@ -195,14 +195,18 @@ describe('launchAmadeusInstaller (README section 1, interactive terminal)', () =
     expect(calls).toEqual([]); // never awaited / never run through Shell
   });
 
-  it('macOS and Linux: opens bash and sends bash <(curl -fsSL <sh-url>), exiting on success', async () => {
+  it('macOS and Linux: opens bash and sends the download-then-run line, exiting only on success', async () => {
     for (const platform of ['darwin', 'linux'] as const) {
       terminals.length = 0;
       const loader = new RuleLoader(makeContext());
       loader.setVariant(variant());
       await withPlatform(platform, () => { loader.launchAmadeusInstaller(); });
       expect(terminals[0].opts).toEqual({ name: 'AIDLC Installer', shellPath: '/bin/bash' });
-      expect(terminals[0].sent).toEqual([`bash <(curl -fsSL ${installScriptUrl.unix}) && exit`]);
+      expect(terminals[0].sent).toEqual([
+        'f="$(mktemp "${TMPDIR:-/tmp}/install-aidlc.XXXXXX")" && ' +
+          `curl -fsSL ${installScriptUrl.unix} -o "$f" && bash "$f"; ` +
+          's=$?; rm -f "$f"; [ "$s" -eq 0 ] && exit',
+      ]);
     }
   });
 });
