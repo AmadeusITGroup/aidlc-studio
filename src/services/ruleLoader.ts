@@ -15,8 +15,8 @@ import {
   amadeusInstallNextSteps,
   buildAmadeusInstallerTerminal,
   buildNativeInstallCommand,
+  buildInstallerTerminalLine,
   buildRepoInstallerCommand,
-  closeTerminalOnSuccess,
   configRefusalLine,
   configStoppedOnPurpose,
   doctorReportsInteractiveOnlyPath,
@@ -269,15 +269,13 @@ export class RuleLoader {
     if (!variant.installScriptUrl) {
       throw new Error(`Variant ${variant.label} has no install script configured.`);
     }
-    const { shellPath, command } = buildAmadeusInstallerTerminal(
-      process.platform,
-      variant.installScriptUrl
-    );
+    const { shellPath } = buildAmadeusInstallerTerminal(process.platform, variant.installScriptUrl);
+    const line = buildInstallerTerminalLine(process.platform, variant.installScriptUrl);
     this.outputChannel?.appendLine(`Launching the official Amadeus installer in a terminal (${shellPath}):`);
-    this.outputChannel?.appendLine(`  ${command}`);
+    this.outputChannel?.appendLine(`  ${line}`);
     const terminal = vscode.window.createTerminal({ name: INSTALLER_TERMINAL_NAME, shellPath });
     terminal.show();
-    terminal.sendText(closeTerminalOnSuccess(process.platform, command));
+    terminal.sendText(line);
     this.outputChannel?.appendLine(amadeusInstallNextSteps(process.platform));
     return terminal;
   }

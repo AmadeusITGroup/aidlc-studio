@@ -12,10 +12,14 @@
 #   - AIDLC Studio in VS Code, VS Code Insiders and Kiro, and its global state;
 #   - Studio's temporary clone folder;
 #   - with --project DIR: AI-DLC's files in that test project: aidlc/, the
-#     engine folders, AGENTS.md, the files `aidlc config` recorded elsewhere
-#     (.github/...), its blocks in .gitignore and .github/copilot-instructions.md,
+#     .aidlc/ engine folder, the files `aidlc config` recorded in its manifest
+#     (in .kiro/, .github/, ...) and the manifest's .kiro/tools/data/ folder,
+#     its blocks in AGENTS.md, .gitignore and .github/copilot-instructions.md,
 #     .vscode/settings.json when it holds only AI-DLC's settings, and the
-#     .github/ and .vscode/ folders left empty;
+#     folders this leaves empty. The project's own files in .kiro/ (steering,
+#     specs, hooks, settings) and in AGENTS.md are kept; a .kiro/ with no
+#     manifest is left alone. DIR cannot be the home folder, whose .kiro/ is
+#     the IDE's user configuration;
 #   - with --prerequisites (macOS only): the Homebrew git and python@3.12 an
 #     installer may have added. Linux system packages are never removed.
 # Nothing outside the home folder is touched, and sudo is never used.
@@ -52,6 +56,22 @@ if [ "$(id -u)" -eq 0 ]; then
   exit 1
 fi
 : "${HOME:?HOME is not set}"
+
+PROJECT_DIR=""
+if [ -n "$PROJECT" ]; then
+  PROJECT_DIR="$(cd "$PROJECT" 2>/dev/null && pwd -P)" || {
+    printf '%s is not a folder.\n' "$PROJECT" >&2
+    exit 2
+  }
+  home_dir="$(cd "$HOME" 2>/dev/null && pwd -P)" || home_dir="$HOME"
+  case "$PROJECT_DIR" in
+    / | "$home_dir")
+      printf "Refusing --project %s: it is not a project folder (the home folder's .kiro/ is the IDE's user configuration).\n" \
+        "$PROJECT" >&2
+      exit 2
+      ;;
+  esac
+fi
 
 PLANNING=1
 warn() { printf 'WARNING: %s\n' "$*" >&2; }
@@ -225,44 +245,78 @@ remove_listed() {
   done <"$2"
 }
 
+# Remove the folders of the listed files that are now empty, deepest first,
+# up to their top folder (e.g. .kiro/). Folders still holding a file are kept.
+remove_emptied_dirs() {
+  local dir="$1" rel
+  awk -F/ '{ p = $1; print p; for (i = 2; i < NF; i++) { p = p "/" $i; print p } }' "$2" |
+    LC_ALL=C sort -u -r |
+    while IFS= read -r rel; do
+      rmdir -- "${dir:?}/$rel" 2>/dev/null || true
+    done
+}
+
 # Remove the folders left empty under the given ones (they included).
 prune_empty_dirs() {
   find "$@" -depth -type d -empty -delete
 }
 
 step_project() {
-  [ -n "$PROJECT" ] || return 0
-  local dir entry engine manifest rel listed keys prune=()
-  dir="$(cd "$PROJECT" && pwd)"
+  [ -n "$PROJECT_DIR" ] || return 0
+  local dir="$PROJECT_DIR" entry engine manifest rel listed kiro_listed keys kiro_manifest=0 prune=()
   if [ ! -d "$dir/aidlc" ] && [ ! -d "$dir/.kiro" ] && [ ! -d "$dir/.aidlc" ]; then
     warn "$dir has no AI-DLC install (aidlc/, .kiro/ or .aidlc/); leaving it alone"
     return 0
   fi
 
   # What `aidlc config` recorded installing outside the folders removed whole
-  # below (e.g. the GitHub Copilot skills, agents and hooks under .github/).
+  # below: in .kiro/, which also holds the project's own steering, specs and
+  # hooks, and elsewhere (e.g. the GitHub Copilot skills, agents and hooks
+  # under .github/).
   listed="$(mktemp)"
+  kiro_listed="$(mktemp)"
   keys="$(mktemp)"
   for engine in .kiro .aidlc; do
     manifest="$dir/$engine/tools/data/aidlc-manifest.json"
     [ -f "$manifest" ] || continue
+    if [ "$engine" = .kiro ]; then
+      kiro_manifest=1
+    fi
     manifest_settings_keys "$manifest" >>"$keys"
     while IFS= read -r rel; do
-      case "$rel" in /* | *..* | aidlc/* | .kiro/* | .aidlc/*) continue ;; esac
-      if [ -f "$dir/$rel" ]; then
-        printf '%s\n' "$rel" >>"$listed"
+      case "$rel" in /* | *..* | aidlc/* | .aidlc/*) continue ;; esac
+      if [ ! -f "$dir/$rel" ]; then
+        continue
       fi
+      case "$rel" in
+        .kiro/*) printf '%s\n' "$rel" >>"$kiro_listed" ;;
+        *) printf '%s\n' "$rel" >>"$listed" ;;
+      esac
     done < <(manifest_files "$manifest")
   done
   if [ -s "$listed" ]; then
     act "remove the $(sort -u "$listed" | wc -l | tr -d ' ') files AI-DLC recorded in $(cut -d/ -f1 "$listed" | sort -u | tr '\n' ' ' | sed 's/ $//')" \
       remove_listed "$dir" "$listed"
   fi
+  if ((kiro_manifest)); then
+    if [ -s "$kiro_listed" ]; then
+      act "remove the $(sort -u "$kiro_listed" | wc -l | tr -d ' ') files AI-DLC recorded in .kiro" \
+        remove_listed "$dir" "$kiro_listed"
+    fi
+    # The manifest's own folder: the data `aidlc config` generates, not listed in it.
+    remove_path "$dir/.kiro/tools/data"
+    printf '%s\n' .kiro/tools/data/aidlc-manifest.json >>"$kiro_listed"
+    act "remove the folders left empty in .kiro (the project's own files stay)" \
+      remove_emptied_dirs "$dir" "$kiro_listed"
+  elif [ -d "$dir/.kiro" ] && ((PLANNING)); then
+    printf '  - (not done) %s has no AI-DLC manifest: its files are left as they are\n' "$dir/.kiro"
+  fi
   clean_settings "$dir/.vscode/settings.json" "$keys"
   clean_shared_file "$dir/.gitignore"
   clean_shared_file "$dir/.github/copilot-instructions.md"
+  clean_shared_file "$dir/AGENTS.md"
 
-  for entry in aidlc .kiro .aidlc AGENTS.md; do
+  for entry in aidlc .aidlc; do
     remove_path "$dir/$entry"
   done
   # An install without a manifest: its usual GitHub Copilot files.
