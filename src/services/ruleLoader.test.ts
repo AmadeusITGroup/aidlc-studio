@@ -573,9 +573,9 @@ describe('harnessesAllowedTogether (a new project: tried once per CLI release in
   });
 
   it('remembers the answer for the CLI release, and asks again for another release', async () => {
-    let runs = scratchCli('2.11.4', () => false);
+    scratchCli('2.11.4', () => false);
     await new RuleLoader(makeContext()).harnessesAllowedTogether('copilot', ['kiro-ide']);
-    runs = scratchCli('2.11.4', () => true);
+    let runs = scratchCli('2.11.4', () => true);
     expect(await new RuleLoader(makeContext()).harnessesAllowedTogether('copilot', ['kiro-ide'])).toEqual(['kiro-ide']);
     expect(runs).toEqual([]);
     runs = scratchCli('2.11.5', (c) => c.includes('--dry-run'));

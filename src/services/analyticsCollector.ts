@@ -73,7 +73,7 @@ export class AnalyticsCollector {
       workspaceUri, 'aidlc', 'spaces', 'default', 'intents', 'intents.json'
     );
 
-    let intentEntries: Array<{ slug: string; dirName: string; scope: string; status: string }> = [];
+    let intentEntries: Array<{ slug: string; dirName: string; scope: string; status: string }>;
     try {
       const content = await vscode.workspace.fs.readFile(intentsJsonUri);
       intentEntries = JSON.parse(Buffer.from(content).toString('utf-8'));

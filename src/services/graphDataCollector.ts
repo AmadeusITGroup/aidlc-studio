@@ -40,7 +40,7 @@ export class GraphDataCollector {
     // Read stage-graph.json for structure/dependencies
     const engineDir = await resolveEngineDir(workspaceUri);
     const stageGraphUri = vscode.Uri.joinPath(workspaceUri, engineDir, 'tools', 'data', 'stage-graph.json');
-    let stageGraph: StageGraphEntry[] = [];
+    let stageGraph: StageGraphEntry[];
     try {
       const content = await vscode.workspace.fs.readFile(stageGraphUri);
       stageGraph = JSON.parse(Buffer.from(content).toString('utf-8'));

@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.3] - 2027-01-01
+### Security
+- Resolved the open Dependabot alerts for `minimatch` (GHSA-g3hv-75wg-m249,
+  GHSA-c859-jr93-m5j4). `npm audit` now reports no vulnerabilities. These
+  packages are build tools only and are not shipped in the extension.
+### Changed
+- Upgraded ESLint to 10 and typescript-eslint to 8, and moved the lint
+  configuration to `eslint.config.mjs`. Bumped `cross-spawn` to 7.1.2.
+- Errors re-thrown by Setup, Update and intent switching now keep the
+  original error as their cause.
+
 ## [1.0.2] - 2026-12-16
 
 ### Fixed
