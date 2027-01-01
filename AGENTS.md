@@ -61,6 +61,18 @@ resources/                Icons and the brand logo (do not regenerate casually)
 
 - Open or reference a GitHub issue before non-trivial changes, and work on a fork + feature branch (see [CONTRIBUTING.md](CONTRIBUTING.md)).
 - Target the `main` branch in pull requests, and include the checks you ran.
+- **Bump the version and add a `CHANGELOG.md` entry when, and only when, a pull request changes what users get.** Decide this for every PR before you open it:
+  - **User-facing** (version bump and changelog entry required): anything that changes the installed extension or its behavior. Examples: code in `src/` that changes behavior, UI, webviews, commands, settings, menus or views in `package.json` `contributes`, icons and resources in `resources/`, and dependencies that ship in the VSIX.
+  - **Internal** (no version bump, no changelog entry): changes users never see. Examples: `AGENTS.md`, `CONTRIBUTING.md` and other contributor docs, CI/CD workflows and `.github/` templates, `.kiro/` steering, tests only, lint or build configuration, dev-only dependencies (even for security fixes, because they do not ship), and refactors with no behavior change.
+  - If a PR mixes both, treat it as user-facing. If you are unsure, say so in the PR description and let the reviewer decide.
+  - Every version bump on `main` creates a release, so do not bump the version for internal changes.
+- **For a user-facing PR:**
+  - Pick the new version with [Semantic Versioning](https://semver.org/) from the version on `main`: **patch** (`1.0.2` to `1.0.3`) for fixes; **minor** (`1.0.2` to `1.1.0`) for new features; **major** (`1.0.2` to `2.0.0`) for breaking changes.
+  - Set it with `npm version <x.y.z> --no-git-tag-version`, which updates both `package.json` and `package-lock.json`. Do not create a git tag; tags are made at release.
+  - In `CHANGELOG.md`, add a `## [x.y.z] - YYYY-MM-DD` section directly under the empty `## [Unreleased]` heading, with `### Added`, `### Changed`, `### Fixed`, `### Removed` or `### Security` entries. Follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the style of the existing entries.
+  - **Changelog entries describe only what users notice**, in their terms: what they can now do, what looks or behaves differently, what was fixed. Never list internal work there (CI, tooling, lint rules, dev dependencies, refactors, test changes), even when the same PR also contains a user-facing change.
+  - Put the changelog and version change in the same commit as the change itself. When the PR is squashed to one commit, they belong in that commit.
+  - If `main` moves to a newer version before the PR merges, rebase and take the next version after the one on `main`.
 
 <!-- BEGIN AI-DLC:agents -->
 This project uses AI-DLC (AI-Driven Development Life Cycle) for structured development. Harness-specific setup, commands, and prerequisites live in each harness's own onboarding file (see Harness onboarding below).
