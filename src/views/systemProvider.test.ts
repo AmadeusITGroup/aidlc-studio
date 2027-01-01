@@ -126,7 +126,7 @@ beforeEach(() => {
 describe('SystemProvider sections', () => {
   it('shows a Machine and a Workspace section, both expanded, then Analytics and Documentation', async () => {
     const provider = await loaded();
-    expect(await labels(provider)).toEqual(['Machine', 'Workspace', 'Analytics', 'Documentation']);
+    expect(await labels(provider)).toEqual(['Machine', 'Workspace', 'Analytics', 'Agent Office', 'Documentation']);
     const machine = await child(provider, undefined, 'Machine');
     const workspace = await child(provider, undefined, 'Workspace');
     expect(machine.collapsibleState).toBe(2);

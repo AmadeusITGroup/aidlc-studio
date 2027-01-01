@@ -262,6 +262,11 @@ function activateInternal(context: vscode.ExtensionContext): void {
       const { AnalyticsPanel } = await import('./views/analyticsPanel');
       AnalyticsPanel.show();
     }),
+    // Agent Office (live, read-only view of the agents)
+    vscode.commands.registerCommand('amadeus-aidlc.openAgentOffice', async () => {
+      const { AgentOfficePanel } = await import('./views/agentOfficePanel');
+      AgentOfficePanel.show(context);
+    }),
     vscode.commands.registerCommand('amadeus-aidlc.openIntentAnalytics', async (intentOrItem?: unknown) => {
       const { AnalyticsPanel } = await import('./views/analyticsPanel');
       // The argument may be an Intent object (from switchIntentDirect) or an IntentTreeItem

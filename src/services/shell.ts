@@ -38,22 +38,6 @@ export class Shell {
   }
 
   /**
-   * Run a PowerShell command on Windows; on Unix, run the provided POSIX equivalent.
-   */
-  static async runShell(
-    windowsPowerShell: string,
-    unixCommand: string,
-    options: ExecOptions = {}
-  ): Promise<ShellResult> {
-    if (this.isWindows) {
-      // Wrap in powershell.exe -NoProfile -Command
-      const escaped = windowsPowerShell.replace(/"/g, '\\"');
-      return this.run(`powershell -NoProfile -ExecutionPolicy Bypass -Command "${escaped}"`, options);
-    }
-    return this.run(unixCommand, options);
-  }
-
-  /**
    * Ensure a directory exists (mkdir -p equivalent).
    */
   static async ensureDir(dirPath: string, options: ExecOptions = {}): Promise<void> {
