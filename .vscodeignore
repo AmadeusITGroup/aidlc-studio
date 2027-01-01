@@ -6,7 +6,7 @@
 .agents/**
 .cache/**
 **/.cache/**
-.eslintrc.json
+eslint.config.mjs
 .gitignore
 src/**
 scripts/**

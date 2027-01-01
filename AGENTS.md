@@ -24,7 +24,7 @@ Requirements: Node.js 20 and npm.
 ```bash
 npm ci            # install (use npm ci, lockfile is committed)
 npm run compile   # tsc -p ./  -> out/
-npm run lint      # eslint src --ext ts
+npm run lint      # eslint src (flat config in eslint.config.mjs)
 npm run test      # vitest --run  (one-shot; do NOT use watch mode)
 ```
 

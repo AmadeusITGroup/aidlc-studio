@@ -617,7 +617,7 @@ export class RuleLoader {
         }
         const msg = e instanceof Error ? e.message : String(e);
         if (!reportsConfigConflict(msg)) {
-          throw new Error(`aidlc ${args} failed: ${msg}`);
+          throw new Error(`aidlc ${args} failed: ${msg}`, { cause: e });
         }
         reports.push(msg);
         conflict = true;
@@ -643,7 +643,8 @@ export class RuleLoader {
         if (!(e instanceof AidlcConfigStoppedError) && reportsConfigConflict(msg)) {
           throw new Error(
             `aidlc config reported conflicts: ${msg}\n` +
-            'Files you edited locally were left untouched. Review them, then run `aidlc config` again.'
+            'Files you edited locally were left untouched. Review them, then run `aidlc config` again.',
+            { cause: e }
           );
         }
         throw e;
@@ -681,7 +682,8 @@ export class RuleLoader {
           '  aidlc config --dry-run --verbose   (to preview)\n' +
           `  aidlc ${configArgs}   (to apply)\n` +
           'You may need to move or merge your existing AGENTS.md first.\n' +
-          `The CLI reported:\n${e instanceof Error ? cliOutput(e) : msg}`
+          `The CLI reported:\n${e instanceof Error ? cliOutput(e) : msg}`,
+          { cause: e }
         );
       }
 
@@ -689,7 +691,8 @@ export class RuleLoader {
         `AIDLC installed but "aidlc ${configArgs}" could not run:\n` +
         `${e instanceof Error ? cliOutput(e) : msg}\n` +
         'Open a new terminal in your project and run it manually:\n' +
-        `  aidlc ${configArgs}`
+        `  aidlc ${configArgs}`,
+        { cause: e }
       );
     }
   }
@@ -768,7 +771,7 @@ export class RuleLoader {
           repoUrl
         );
       }
-      throw new Error(`Failed to clone ${repoUrl}: ${msg}`);
+      throw new Error(`Failed to clone ${repoUrl}: ${msg}`, { cause: error });
     }
 
     this.clonedRepoPath = tempBase;

@@ -119,7 +119,7 @@ export class StateManager {
       });
     } catch (error) {
       const msg = error instanceof Error ? error.message : 'Unknown error';
-      throw new Error(`Framework intent switch failed: ${msg}`);
+      throw new Error(`Framework intent switch failed: ${msg}`, { cause: error });
     }
 
     // No local state to update — next getCurrentState() reads fresh from disk

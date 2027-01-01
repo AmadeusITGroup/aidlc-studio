@@ -457,7 +457,7 @@ export class UpdateChecker {
         `[AIDLC Amadeus] \`aidlc update\` was attempted but FAILED: ${msg}. ` +
         'There is no clone/dist-copy fallback for Amadeus AI-DLC 2.10+. ' + hint
       );
-      throw new Error(`${msg}. Try running \`aidlc update\` in a terminal. ${hint}`);
+      throw new Error(`${msg}. Try running \`aidlc update\` in a terminal. ${hint}`, { cause: e });
     }
   }
 
@@ -493,7 +493,7 @@ export class UpdateChecker {
           });
         } catch (e) {
           const msg = e instanceof Error ? e.message : String(e);
-          throw new Error(`aidlc update failed: ${msg}`);
+          throw new Error(`aidlc update failed: ${msg}`, { cause: e });
         }
 
         // FUSED path only: refresh THIS workspace's rules against the
