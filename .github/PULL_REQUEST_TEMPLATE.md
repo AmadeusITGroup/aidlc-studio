@@ -19,8 +19,9 @@ Closes #<!-- issue number -->
 - [ ] `npm run lint` passes with no errors or warnings
 - [ ] `npx tsc --noEmit` (or `npm run compile`) passes
 - [ ] `npm test` passes
-- [ ] I updated `CHANGELOG.md` under the Unreleased section
-- [ ] I bumped the `version` in `package.json` (if releasing)
+- Does this change affect users (behavior, UI, commands, settings, shipped files)? Tick one:
+  - [ ] **Yes.** I bumped the version with `npm version <x.y.z> --no-git-tag-version` and added a `## [x.y.z] - YYYY-MM-DD` section to `CHANGELOG.md` that describes only what users notice
+  - [ ] **No, internal only** (docs for contributors, CI/CD, tests, tooling, dev dependencies). No version bump and no changelog entry
 - [ ] The change preserves the read-only principle: the extension never writes
       to AI-DLC framework files or any user project files it only reads
 

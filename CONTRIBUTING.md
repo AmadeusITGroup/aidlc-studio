@@ -90,6 +90,44 @@ npm test
 
 - Add or update tests for any behavior change.
 - Keep the change focused — unrelated refactors belong in a separate issue and PR.
+- If your change affects users, update `CHANGELOG.md` and bump the version (see below).
+
+### Changelog and version (for changes that affect users)
+
+Bump the version and add a `CHANGELOG.md` entry only when your pull request changes what users get. Every version bump on `main` creates a release, so internal changes are merged without one.
+
+| Your change | Version bump | Changelog entry |
+|---|---|---|
+| **User-facing**: behavior, UI, webviews, commands, settings, menus or views (`package.json` `contributes`), icons and resources, dependencies that ship in the VSIX | Required | Required |
+| **Internal**: `AGENTS.md`, `CONTRIBUTING.md` and other contributor docs, CI/CD workflows, `.github/` templates, `.kiro/` steering, tests, lint or build config, dev-only dependencies, refactors with no behavior change | No | No |
+
+If a PR mixes both, treat it as user-facing. If you are not sure, say so in the PR description and the reviewer will decide.
+
+For a user-facing change:
+
+1. **Choose the version** with [Semantic Versioning](https://semver.org/), starting from the version on `main`:
+   - **Patch** (`1.0.2` → `1.0.3`): bug fixes.
+   - **Minor** (`1.0.2` → `1.1.0`): new features that do not break existing behavior.
+   - **Major** (`1.0.2` → `2.0.0`): breaking changes.
+2. **Set it** without creating a tag. This updates `package.json` and `package-lock.json`:
+
+   ```bash
+   npm version 1.0.4 --no-git-tag-version
+   ```
+
+3. **Add a changelog section** directly under the empty `## [Unreleased]` heading, following [Keep a Changelog](https://keepachangelog.com/en/1.1.0/):
+
+   ```markdown
+   ## [Unreleased]
+
+   ## [1.0.4] - 2027-01-15
+   ### Fixed
+   - Archived intents are no longer shown as active.
+   ```
+
+   Write entries for users: what they can now do, what looks or behaves differently, what was fixed. Do not list internal work such as CI, tooling, lint rules, dev dependencies, refactors or tests, even if your PR also contains some.
+4. **Keep them in the same commit** as the change. If the PR is squashed to a single commit, the changelog and version change are part of it.
+5. **If `main` moves on** to a newer version before your PR merges, rebase and take the next version after the one on `main`.
 
 ## Opening the Pull Request
 
