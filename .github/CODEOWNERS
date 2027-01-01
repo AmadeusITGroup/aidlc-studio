@@ -1,0 +1,6 @@
+# Code owners are requested for review automatically on every pull request.
+# Approvals toward merging main are enforced by the "main branch" ruleset,
+# which requires one approval from this team.
+# Docs: https://docs.github.com/articles/about-code-owners
+
+* @AmadeusITGroup/aidlc-studio_admins
