@@ -22,9 +22,14 @@ updates:
       # @types/vscode must match engines.vscode in package.json; raise both together.
       - dependency-name: "@types/vscode"
         update-types: [version-update:semver-major, version-update:semver-minor]
-      # @types/node follows the Node version bundled with the minimum supported VS Code.
+      # @types/node: held at 22, the lowest major vitest 5 accepts. Raise it on purpose.
       - dependency-name: "@types/node"
         update-types: [version-update:semver-major]
+      # TypeScript 7 (the native compiler) is not supported by typescript-eslint, which
+      # needs the TypeScript 6.0 JavaScript API. Remove this once typescript-eslint
+      # supports TypeScript 7 as its main "typescript" peer.
+      - dependency-name: typescript
+        versions: [">=6.1.0"]
 
   # GitHub Actions: keeps the SHA-pinned actions current (Dependabot updates the
   # pinned SHA and the version comment together).
