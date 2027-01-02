@@ -19,7 +19,7 @@ The extension must run identically in stock **VS Code** and in **Kiro** (a VS Co
 
 ## Build, lint, and test
 
-Requirements: Node.js 20 and npm.
+Requirements: Node.js 24 and npm (CI uses Node 24).
 
 ```bash
 npm ci            # install (use npm ci, lockfile is committed)

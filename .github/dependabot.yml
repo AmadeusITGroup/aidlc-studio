@@ -1,0 +1,43 @@
+# Dependabot version updates. Security updates are enabled in the repository
+# settings and are raised separately, as soon as an advisory is published.
+# Docs: https://docs.github.com/code-security/dependabot/dependabot-version-updates
+version: 2
+updates:
+  # npm: one grouped PR per week for minor and patch updates of dev tooling.
+  # Major updates come as separate PRs because they often need code changes
+  # (for example the ESLint 8 -> 10 migration).
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "build(deps)"
+    groups:
+      dev-dependencies:
+        dependency-type: development
+        update-types: [minor, patch]
+    ignore:
+      # @types/vscode must match engines.vscode in package.json; raise both together.
+      - dependency-name: "@types/vscode"
+        update-types: [version-update:semver-major, version-update:semver-minor]
+      # @types/node follows the Node version bundled with the minimum supported VS Code.
+      - dependency-name: "@types/node"
+        update-types: [version-update:semver-major]
+
+  # GitHub Actions: keeps the SHA-pinned actions current (Dependabot updates the
+  # pinned SHA and the version comment together).
+  - package-ecosystem: github-actions
+    directories:
+      - /
+      - /.github/actions/*
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "ci(deps)"
+    groups:
+      github-actions:
+        patterns: ["*"]

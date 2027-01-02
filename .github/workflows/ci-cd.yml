@@ -1,65 +1,82 @@
 name: CI/CD
 
+# Pull requests: security scan, build/lint/test on 3 OSes, package, and the
+# changelog & version check.
+# Push to main: the same checks, then, when package.json has a version with no
+# release yet: create the GitHub Release from the CHANGELOG section, attach the
+# VSIX and its SLSA provenance, and publish that same VSIX to the VS Code
+# Marketplace and Open VSX. The VSIX is built once and everything downstream
+# uses that exact file.
+#
+# Releases follow the rule in CONTRIBUTING.md: only user-facing changes bump the
+# version, so an internal change merges without a release.
+
 on:
   push:
-    branches:
-      - main
+    branches: [main]
   pull_request:
-    types: [opened, synchronize, reopened]
-    branches:
-      - main
+    types: [opened, synchronize, reopened, ready_for_review]
+    branches: [main]
   workflow_dispatch:
 
-# Security: least-privilege default. Jobs opt into more where needed.
+# Least privilege by default; jobs opt into more.
 permissions:
   contents: read
 
-# Cancel superseded pull-request runs; keep every branch/main run distinct.
+# PRs: a new push cancels the previous run of the same PR.
+# main: runs queue one after another (never in parallel, never cancelled), so the
+# release for a version is always made by the run that built it.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.ref_name }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
-  NODE_VERSION: '20'
+  NODE_VERSION: '24'
 
 jobs:
-  # Supply-chain / vulnerability scanning. Fails on critical npm audit
-  # vulnerabilities and surfaces Trivy results in the repo's Security tab.
+  # Vulnerability scanning. Policy (CONTRIBUTING.md):
+  # - new vulnerabilities in a PR fail in dependency-review.yml (high and above);
+  # - existing high/critical findings are warnings on PRs and block main (and so
+  #   any release).
   security-scan:
     name: Security Scan
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: read
       security-events: write
-      # upload-sarif queries the workflow-run API for telemetry/fingerprints.
+      # upload-sarif reads the workflow run for telemetry.
       actions: read
-      # Read-only here; the PR comment is posted by post-pr-comment.yml.
-      pull-requests: read
-
     steps:
       - name: Harden Runner
-        uses: step-security/harden-runner@v2
+        uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
         with:
           egress-policy: audit
 
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ env.NODE_VERSION }}
-          cache: 'npm'
+          cache: npm
 
       - name: Install dependencies
         run: npm ci
 
-      - name: Audit dependencies (fail on critical)
-        run: npm audit --audit-level=critical
+      - name: Audit dependencies (high and above)
+        id: audit
+        continue-on-error: ${{ github.event_name == 'pull_request' }}
+        run: npm audit --audit-level=high
 
-      - name: Report pre-existing vulnerabilities on PR
+      - name: Warn about existing audit findings
+        if: steps.audit.outcome == 'failure'
+        run: echo "::warning::npm audit reports high or critical vulnerabilities that already exist on main. They do not block this PR, but they block the next release."
+
+      - name: Report existing vulnerabilities on the PR
         if: github.event_name == 'pull_request'
         uses: ./.github/actions/npm-audit-pr-comment
         with:
@@ -68,60 +85,73 @@ jobs:
           min-severity: moderate
           label: extension
 
-      - name: Run Trivy filesystem scan
-        id: trivy_scan
-        uses: aquasecurity/trivy-action@master
+      # Full report for the Security tab (never fails the job).
+      - name: Trivy filesystem scan (report)
+        id: trivy_report
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
-          scan-type: 'fs'
-          scan-ref: '.'
-          format: 'sarif'
-          output: 'trivy-results.sarif'
-          skip-dirs: 'node_modules,out'
+          scan-type: fs
+          scan-ref: .
+          format: sarif
+          output: trivy-results.sarif
+          skip-dirs: node_modules,out
 
-      # Upload to the code-scanning dashboard. Skipped on fork PRs (read-only
-      # token). Non-fatal: if Code Scanning / Advanced Security isn't enabled on
-      # the repo the upload is rejected, but Trivy already ran and its findings
-      # are in the job log, so CI stays green. Enabling the feature later makes
-      # this populate the Security tab with no workflow change.
-      - name: Upload Trivy results to Security tab
+      # Skipped on fork PRs (read-only token). Non-fatal if code scanning rejects it.
+      - name: Upload Trivy results to the Security tab
         if: >
-          steps.trivy_scan.outcome == 'success'
+          steps.trivy_report.outcome == 'success'
           && (github.event_name != 'pull_request'
               || github.event.pull_request.head.repo.full_name == github.repository)
         continue-on-error: true
-        uses: github/codeql-action/upload-sarif@v4
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
-          sarif_file: 'trivy-results.sarif'
+          sarif_file: trivy-results.sarif
 
-  # Cross-platform build/lint/type-check/test. The extension shells out and has
-  # per-OS code paths (process.platform), so validate on all three.
+      - name: Trivy gate (high and above)
+        id: trivy_gate
+        continue-on-error: ${{ github.event_name == 'pull_request' }}
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          format: table
+          severity: CRITICAL,HIGH
+          exit-code: '1'
+          skip-dirs: node_modules,out
+          skip-setup-trivy: true
+
+      - name: Warn about existing Trivy findings
+        if: steps.trivy_gate.outcome == 'failure'
+        run: echo "::warning::Trivy reports high or critical findings. They do not block this PR, but they block the next release."
+
+  # The extension shells out and has per-OS code paths, so validate on all three.
   validate:
-    name: Build, Lint & Test
+    name: Build, Lint & Test (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
     permissions:
       contents: read
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
-
     steps:
       - name: Harden Runner
         if: runner.os == 'Linux'
-        uses: step-security/harden-runner@v2
+        uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
         with:
           egress-policy: audit
 
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ env.NODE_VERSION }}
-          cache: 'npm'
+          cache: npm
 
       - name: Install dependencies
         run: npm ci
@@ -129,172 +159,220 @@ jobs:
       - name: Lint
         run: npm run lint
 
-      - name: Type check
-        run: npx tsc --noEmit
-
+      # tsc type-checks while it compiles, so there is no separate tsc --noEmit step.
       - name: Compile
         run: npm run compile
 
-      - name: Run tests
+      - name: Test
         run: npm run test
 
-  # Package the VSIX once (on Linux) and decide whether a release is due.
-  package:
-    name: Package VSIX
-    needs: validate
+  # Enforces the changelog & version rule in CONTRIBUTING.md.
+  version-check:
+    name: Changelog & Version
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     permissions:
       contents: read
-    outputs:
-      version: ${{ steps.version.outputs.version }}
-      version_changed: ${{ steps.check_tag.outputs.version_changed }}
-      minor_or_major_changed: ${{ steps.check_tag.outputs.minor_or_major_changed }}
-
     steps:
       - name: Harden Runner
-        uses: step-security/harden-runner@v2
+        uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
         with:
           egress-policy: audit
 
-      # Only tags are needed (version-exists check + X.Y gate), not full history.
-      # Shallow + tags is lighter and less prone to transient deep-fetch failures.
+      # Full history so the base branch and the merge base are available.
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 1
-          fetch-tags: true
+          fetch-depth: 0
           persist-credentials: false
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ env.NODE_VERSION }}
-          cache: 'npm'
 
-      - name: Get version from package.json
-        id: version
-        run: |
-          VERSION=$(node -p "require('./package.json').version")
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-          echo "Version: $VERSION"
+      - name: Check changelog and version
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: node scripts/ci/release-info.mjs check-pr --base "origin/${BASE_REF}"
 
-      - name: Check version against existing tags
-        id: check_tag
-        run: |
-          VERSION="${{ steps.version.outputs.version }}"
-          CUR_MAJOR="${VERSION%%.*}"
-          CUR_MINOR="$(echo "$VERSION" | cut -d. -f2)"
+  # Build the VSIX once. Everything downstream uses this exact file.
+  package:
+    name: Package VSIX
+    needs: [validate, security-scan]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.info.outputs.version }}
+      vsix: ${{ steps.info.outputs.vsix }}
+      release_needed: ${{ steps.info.outputs.release_needed }}
+      subjects: ${{ steps.pack.outputs.subjects }}
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
+        with:
+          egress-policy: audit
 
-          # Query tags from the REMOTE (authoritative, independent of the local
-          # fetch depth). A shallow checkout can hide existing tags from
-          # git rev-parse / git tag -l, which previously made the version-exists
-          # check miss a tag that already existed on GitHub and let the release
-          # job try to recreate it (HTTP 422 already_exists). ls-remote avoids that.
-          ALL_TAGS="$(git ls-remote --tags origin 'v[0-9]*.[0-9]*.[0-9]*' \
-            | sed -E 's#.*refs/tags/##; s#\^\{\}$##' \
-            | sort -u)"
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-          # (1) version_changed: does a vX.Y.Z tag for THIS version already exist?
-          #     Drives the GitHub Release (fires on ANY version bump, incl. patch).
-          if echo "$ALL_TAGS" | grep -qx "v${VERSION}"; then
-            echo "Tag v${VERSION} already exists on remote — no release"
-            echo "version_changed=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "Tag v${VERSION} does not exist — will create release"
-            echo "version_changed=true" >> "$GITHUB_OUTPUT"
-          fi
-
-          # (2) minor_or_major_changed: did X or Y change vs the latest released
-          #     version? Drives Marketplace + Open VSX publishing (patch-only
-          #     bumps publish to GitHub Release only, not the marketplaces).
-          #     Previous = highest existing vX.Y.Z tag other than this version.
-          PREV="$(echo "$ALL_TAGS" | sed 's/^v//' | grep -vx "${VERSION}" | sort -V | tail -n1)"
-          if [ -z "$PREV" ]; then
-            echo "No prior version tag — first release counts as minor/major"
-            echo "minor_or_major_changed=true" >> "$GITHUB_OUTPUT"
-          else
-            PREV_MAJOR="${PREV%%.*}"
-            PREV_MINOR="$(echo "$PREV" | cut -d. -f2)"
-            if [ "$CUR_MAJOR" != "$PREV_MAJOR" ] || [ "$CUR_MINOR" != "$PREV_MINOR" ]; then
-              echo "Minor/major changed ($PREV -> $VERSION) — marketplaces will publish"
-              echo "minor_or_major_changed=true" >> "$GITHUB_OUTPUT"
-            else
-              echo "Patch-only change ($PREV -> $VERSION) — GitHub Release only"
-              echo "minor_or_major_changed=false" >> "$GITHUB_OUTPUT"
-            fi
-          fi
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
 
       - name: Install dependencies
         run: npm ci
 
-      - name: Package VSIX
+      # A release is due on a push to main when no vX.Y.Z tag exists for this
+      # version. The remote is queried directly so a shallow checkout cannot hide tags.
+      - name: Version and release decision
+        id: info
+        env:
+          IS_MAIN_PUSH: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
         run: |
-          echo "y" | npx @vscode/vsce package --no-dependencies --allow-missing-repository
+          VERSION="$(node scripts/ci/release-info.mjs version)"
+          NAME="$(node -p "require('./package.json').name")"
+          VSIX="${NAME}-${VERSION}.vsix"
+          if git ls-remote --exit-code --tags origin "refs/tags/v${VERSION}" > /dev/null; then
+            TAG_EXISTS=true
+          else
+            TAG_EXISTS=false
+          fi
+          RELEASE_NEEDED=false
+          if [ "$IS_MAIN_PUSH" = "true" ] && [ "$TAG_EXISTS" = "false" ]; then
+            RELEASE_NEEDED=true
+          fi
+          {
+            echo "version=${VERSION}"
+            echo "vsix=${VSIX}"
+            echo "release_needed=${RELEASE_NEEDED}"
+          } >> "$GITHUB_OUTPUT"
+          echo "Version ${VERSION}, tag v${VERSION} exists: ${TAG_EXISTS}, release needed: ${RELEASE_NEEDED}"
 
-      - name: Generate checksum
-        run: sha256sum *.vsix > checksums.txt
+      - name: Package VSIX
+        id: pack
+        env:
+          VSIX: ${{ steps.info.outputs.vsix }}
+        run: |
+          npx vsce package --no-dependencies --out "$VSIX"
+
+          # Fail fast on a bloated VSIX (for example node_modules bundled by mistake).
+          # Open VSX rejects anything over its size limit (250 MB); a healthy build is ~1 MB.
+          MAX_UNCOMPRESSED=$((100 * 1024 * 1024))
+          UNCOMPRESSED="$(unzip -l "$VSIX" | awk 'END { print $1 }')"
+          echo "VSIX uncompressed size: ${UNCOMPRESSED} bytes (limit ${MAX_UNCOMPRESSED})"
+          if [ -z "$UNCOMPRESSED" ] || [ "$UNCOMPRESSED" -gt "$MAX_UNCOMPRESSED" ]; then
+            echo "::error::VSIX is ${UNCOMPRESSED} bytes uncompressed, over the ${MAX_UNCOMPRESSED}-byte limit. Check that node_modules is not bundled."
+            exit 1
+          fi
+
+          sha256sum "$VSIX" > checksums.txt
+          cat checksums.txt
+          echo "subjects=$(base64 -w0 < checksums.txt)" >> "$GITHUB_OUTPUT"
 
       - name: Upload VSIX artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: aidlc-studio-${{ steps.version.outputs.version }}-vsix
+          name: vsix
           path: |
-            *.vsix
+            ${{ steps.info.outputs.vsix }}
             checksums.txt
+          if-no-files-found: error
           retention-days: 30
 
+  # GitHub Release for the exact commit that was built, notes from CHANGELOG.md.
   release:
     name: Create Release
     needs: package
-    if: >
-      github.event_name == 'push'
-      && github.ref == 'refs/heads/main'
-      && needs.package.outputs.version_changed == 'true'
+    if: needs.package.outputs.release_needed == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: write
-
+    env:
+      VERSION: ${{ needs.package.outputs.version }}
+      VSIX: ${{ needs.package.outputs.vsix }}
     steps:
       - name: Harden Runner
-        uses: step-security/harden-runner@v2
+        uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
         with:
           egress-policy: audit
 
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: Download VSIX artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: aidlc-studio-${{ needs.package.outputs.version }}-vsix
+          name: vsix
+
+      - name: Verify integrity
+        run: sha256sum -c checksums.txt
+
+      - name: Write release notes
+        run: |
+          if ! node scripts/ci/release-info.mjs notes "$VERSION" --out notes.md; then
+            echo "::warning::No CHANGELOG.md section for ${VERSION}; using a generic note."
+            echo "See CHANGELOG.md for details." > notes.md
+          fi
+          {
+            echo ""
+            echo "### Install"
+            echo "The extension is on the VS Code Marketplace and Open VSX. To install this file manually, run \`Extensions: Install from VSIX...\` in VS Code or Kiro, or:"
+            echo '```'
+            echo "code --install-extension ${VSIX}"
+            echo '```'
+            echo ""
+            echo "### Verify"
+            echo "Check the download against \`checksums.txt\` (\`sha256sum -c checksums.txt\`). The SLSA provenance file attached to this release describes how the VSIX was built."
+          } >> notes.md
+          cat notes.md
 
       - name: Create GitHub Release
-        uses: ncipollo/release-action@v1
+        uses: ncipollo/release-action@339a81892b84b4eeb0f6e744e4574d79d0d9b8dd # v1.21.0
         with:
-          tag: v${{ needs.package.outputs.version }}
-          name: AIDLC Studio v${{ needs.package.outputs.version }}
-          body: |
-            ## AIDLC Studio v${{ needs.package.outputs.version }}
-
-            ### Installation
-            Download the `.vsix` file below and install:
-
-            1. In Kiro IDE or VS Code: `Ctrl+Shift+P` → `Extensions: Install from VSIX...` → select the file
-            2. Or from terminal: `code --install-extension aidlc-studio-${{ needs.package.outputs.version }}.vsix`
-
-            ### Integrity
-            Verify the download against `checksums.txt`:
-            ```
-            sha256sum -c checksums.txt
-            ```
-
-            > The Source code archives are auto-generated by GitHub and not needed for installation.
-          artifacts: '*.vsix,checksums.txt'
-          draft: false
-          prerelease: false
-          # Belt-and-suspenders: the job is already gated on version_changed, but
-          # if a release for this tag somehow exists, no-op instead of erroring 422.
-          skipIfReleaseExists: true
+          tag: v${{ env.VERSION }}
+          commit: ${{ github.sha }}
+          name: AIDLC Studio v${{ env.VERSION }}
+          bodyFile: notes.md
+          artifacts: ${{ env.VSIX }},checksums.txt
+          makeLatest: true
           token: ${{ secrets.GITHUB_TOKEN }}
+
+  # SLSA build provenance for the VSIX, attached to the release.
+  # The SLSA generator must be referenced by its version tag, not a commit SHA:
+  # its verifier checks that tag.
+  provenance:
+    name: SLSA Provenance
+    needs: [package, release]
+    permissions:
+      actions: read
+      id-token: write
+      contents: write
+    uses: slsa-framework/slsa-github-generator/.github/workflows/generator_generic_slsa3.yml@v2.1.0
+    with:
+      base64-subjects: ${{ needs.package.outputs.subjects }}
+      upload-assets: true
+      upload-tag-name: v${{ needs.package.outputs.version }}
+
+  # Every release is published to both registries, using the same VSIX.
+  publish:
+    name: Publish
+    needs: [package, release]
+    permissions:
+      contents: read
+    uses: ./.github/workflows/publish-vsix.yml
+    with:
+      version: ${{ needs.package.outputs.version }}
+      vsix: ${{ needs.package.outputs.vsix }}
+      registries: vscode-marketplace,open-vsx
+    secrets: inherit

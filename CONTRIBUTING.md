@@ -44,7 +44,7 @@ This project uses the standard GitHub fork-and-pull-request workflow. You do not
 
 ## Development Setup
 
-Requirements: Node.js 20 and npm.
+Requirements: Node.js 24 and npm. CI runs on Node 24 on Linux, macOS and Windows.
 
 ```bash
 npm ci
@@ -128,6 +128,27 @@ For a user-facing change:
    Write entries for users: what they can now do, what looks or behaves differently, what was fixed. Do not list internal work such as CI, tooling, lint rules, dev dependencies, refactors or tests, even if your PR also contains some.
 4. **Keep them in the same commit** as the change. If the PR is squashed to a single commit, the changelog and version change are part of it.
 5. **If `main` moves on** to a newer version before your PR merges, rebase and take the next version after the one on `main`.
+
+### What CI checks
+
+Every pull request runs these checks. A PR can be merged when they pass and an admin has approved it.
+
+- **Build, Lint & Test** on Linux, macOS and Windows.
+- **Changelog & Version**: fails if the version changed without a matching `CHANGELOG.md` section, if the version is not higher than `main`, or if a changelog section was added without a version bump. It warns (without failing) when files users usually notice changed without a version bump.
+- **Security Scan**: `npm audit` and Trivy. High or critical findings that already exist on `main` are shown as warnings; they do not block your PR, but they block the next release.
+- **Dependency Review** (when `package.json` or `package-lock.json` changes): fails if your PR adds a dependency with a known high or critical vulnerability.
+- **CodeQL**: code scanning for the TypeScript code and the workflows.
+- **Package VSIX**: checks that the extension still packages.
+
+### How releases work
+
+Releases are automatic. You never create tags or releases by hand.
+
+1. A PR that bumps the version is merged to `main`.
+2. CI runs the checks again on `main`, builds the VSIX once, and creates the GitHub Release `vX.Y.Z` for that exact commit. The release notes are the version's section from `CHANGELOG.md`, and the VSIX, `checksums.txt` and SLSA provenance are attached.
+3. The same VSIX is published to the VS Code Marketplace and Open VSX.
+
+A PR that does not change the version (an internal change) is merged without a release. If publishing to a registry fails, a maintainer can retry it with the **Publish (manual)** workflow, which re-publishes the files attached to an existing release without rebuilding.
 
 ## Opening the Pull Request
 
