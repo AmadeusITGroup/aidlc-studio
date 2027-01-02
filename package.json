@@ -3,7 +3,7 @@
   "displayName": "AI-DLC Studio",
   "description": "Accelerate AI-Driven Development Life Cycle workflows in Kiro/VS Code — guided setup, workflow orchestration, progress tracking, and standards enforcement.",
   "icon": "resources/icon.png",
-  "version": "1.0.3",
+  "version": "1.1.0",
   "publisher": "AmadeusITGroup",
   "license": "MIT",
   "repository": {
@@ -230,6 +230,12 @@
         "icon": "$(graph)"
       },
       {
+        "command": "amadeus-aidlc.openAgentOffice",
+        "title": "Open Agent Office",
+        "category": "AIDLC Studio",
+        "icon": "$(organization)"
+      },
+      {
         "command": "amadeus-aidlc.openIntentAnalytics",
         "title": "View Intent Analytics",
         "category": "AIDLC Studio",
@@ -320,6 +326,11 @@
           "command": "amadeus-aidlc.openAnalytics",
           "when": "view == amadeus-aidlc.system",
           "group": "navigation"
+        },
+        {
+          "command": "amadeus-aidlc.openAgentOffice",
+          "when": "view == amadeus-aidlc.system",
+          "group": "navigation"
         }
       ],
       "view/item/context": [
@@ -381,6 +392,11 @@
         {
           "command": "amadeus-aidlc.openAnalytics",
           "when": "view == amadeus-aidlc.system && viewItem == system-analytics",
+          "group": "inline"
+        },
+        {
+          "command": "amadeus-aidlc.openAgentOffice",
+          "when": "view == amadeus-aidlc.system && viewItem == system-agent-office",
           "group": "inline"
         },
         {

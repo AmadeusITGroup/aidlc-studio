@@ -210,6 +210,7 @@ export class SystemProvider implements vscode.TreeDataProvider<SystemItem> {
         this.buildMachineSection(),
         this.buildWorkspaceSection(),
         this.buildAnalyticsItem(),
+        this.buildAgentOfficeItem(),
         this.buildDocsItem(),
       ];
     }
@@ -426,6 +427,19 @@ export class SystemProvider implements vscode.TreeDataProvider<SystemItem> {
     return item;
   }
 
+  private buildAgentOfficeItem(): SystemItem {
+    const item = new SystemItem(
+      'Agent Office',
+      'Watch the agents work',
+      rowIcon('organization'),
+      'system-agent-office'
+    );
+    item.tooltip = new vscode.MarkdownString(
+      '**Agent Office**\n\nA live virtual office showing which AI-DLC agents are working, reviewing, or waiting on you.\n\n*Click to open.*'
+    );
+    item.command = { command: 'amadeus-aidlc.openAgentOffice', title: 'Open Agent Office' };
+    return item;
+  }
   /** Where this project's version constant lives (the installed harness's engine dir). */
   private versionFilePath(): string {
     return `${this.install?.engineDir ?? '<engine dir>'}/tools/aidlc-version.ts`;

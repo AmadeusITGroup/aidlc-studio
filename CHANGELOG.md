@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.0] - 2027-01-02
+### Added
+- Agent Office: a live, read-only view of the AI-DLC agents as a virtual
+  office (AIDLC Studio: Open Agent Office, or Agent Office in the System
+  view). It shows which agent leads the current stage and what it is doing,
+  support agents, reviewer agents and their READY or NOT-READY verdict, and
+  a banner when the workflow is waiting for your answer or approval. An
+  activity feed lists events newest first. It follows the active space and
+  intent, updates as the framework writes its state file and audit trail,
+  and adapts its layout to the panel size.
+
 ## [1.0.3] - 2027-01-01
 ### Security
 - Resolved the open Dependabot alerts for `minimatch` (GHSA-g3hv-75wg-m249,
