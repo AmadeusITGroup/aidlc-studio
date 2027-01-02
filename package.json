@@ -3,7 +3,7 @@
   "displayName": "AI-DLC Studio",
   "description": "Accelerate AI-Driven Development Life Cycle workflows in Kiro/VS Code — guided setup, workflow orchestration, progress tracking, and standards enforcement.",
   "icon": "resources/icon.png",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "publisher": "AmadeusITGroup",
   "license": "MIT",
   "repository": {
@@ -370,7 +370,7 @@
         },
         {
           "command": "amadeus-aidlc.updateWorkspace",
-          "when": "view == amadeus-aidlc.system && viewItem == system-repo-version",
+          "when": "view == amadeus-aidlc.system && viewItem =~ /^system-repo-version(-update)?$/",
           "group": "inline"
         },
         {

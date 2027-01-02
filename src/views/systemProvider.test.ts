@@ -34,7 +34,11 @@ vi.mock('vscode', () => {
   };
 });
 
-vi.mock('../services/repoVersionReader', () => ({ readRepoAidlcVersion: async () => repo.version }));
+vi.mock('../services/repoVersionReader', () => ({
+  REPO_VERSION_FILE_RELPATH: 'tools/aidlc-version.ts',
+  readRepoAidlcVersion: async () => repo.version,
+  readRepoFrameworkVersion: async () => (repo.version ? { version: repo.version, source: 'tools/data/aidlc-stamp.json' } : null),
+}));
 
 import { SystemItem, SystemProvider } from './systemProvider';
 import { parseDoctorOutput } from '../services/doctorParser';
@@ -258,6 +262,48 @@ describe('SystemProvider sections', () => {
     expect(health.contextValue).toBe('system-health-machine-warn');
     expect(health.description).toBe('CLI older than the workspace framework');
     expect((await provider.getChildren(health)).map((n) => n.contextValue)).toEqual(['system-health-cli-behind']);
+  });
+
+  it('a CLI newer than the workspace framework shows an update on the AIDLC Framework row', async () => {
+    cliVersion = '2.11.4-1a.1.1.0';
+    cliLatest = cliVersion;
+    repo.version = '2.10.0';
+    const provider = await loaded();
+    const workspace = await child(provider, undefined, 'Workspace');
+    const framework = await child(provider, workspace, 'AIDLC Framework');
+    expect(framework.description).toBe('2.10.0 (2.11.4 available)');
+    expect(framework.contextValue).toBe('system-repo-version-update');
+    expect(iconColor(framework)).toBe('notificationsInfoIcon.foreground');
+    expect(inlineCommands(framework.contextValue)).toEqual(['amadeus-aidlc.updateWorkspace']);
+    expect((framework.tooltip as { value: string }).value).toContain('tools/data/aidlc-stamp.json');
+    // The CLI is not older than the framework, so Machine Health stays green.
+    const machine = await child(provider, undefined, 'Machine');
+    expect((await child(provider, machine, 'Machine Health')).contextValue).toBe('system-health-machine-ok');
+  });
+
+  it('a workspace framework at the CLI release shows no update, whatever the build suffix', async () => {
+    cliVersion = '2.10.0-1a.1.10.0';
+    cliLatest = cliVersion;
+    repo.version = '2.10.0';
+    const provider = await loaded();
+    const framework = await child(provider, await child(provider, undefined, 'Workspace'), 'AIDLC Framework');
+    expect(framework.description).toBe('2.10.0');
+    expect(framework.contextValue).toBe('system-repo-version');
+    expect(inlineCommands(framework.contextValue)).toEqual(['amadeus-aidlc.updateWorkspace']);
+  });
+
+  it('no update on the AIDLC Framework row when the workspace is not set up or the CLI is missing', async () => {
+    repo.version = '1.0.0';
+    cliAbsent = true;
+    let provider = await loaded();
+    const framework = await child(provider, await child(provider, undefined, 'Workspace'), 'AIDLC Framework');
+    expect(framework.contextValue).toBe('system-repo-version');
+    cliAbsent = false;
+    configured = false;
+    provider = await loaded();
+    const workspace = await child(provider, undefined, 'Workspace');
+    const rows = await provider.getChildren(workspace);
+    expect(rows.map((r) => r.contextValue)).not.toContain('system-repo-version-update');
   });
 
   it('a variant build suffix alone does not make the CLI older than the framework', async () => {

@@ -260,8 +260,10 @@ describe('resolveEngineDir', () => {
 });
 
 describe('readers follow the installed harness', () => {
-  it('readRepoAidlcVersion reads .aidlc/tools/aidlc-version.ts for copilot', async () => {
-    expect(await readRepoAidlcVersion(project(['copilot']))).toBe('2.10.0-copilot');
+  it('readRepoAidlcVersion reads the install stamp under .aidlc/ for copilot', async () => {
+    // A copilot-only project has no .kiro/, so a version means .aidlc/ was read. The stamp
+    // (2.10.0) wins over the per-harness aidlc-version.ts constant (2.10.0-copilot).
+    expect(await readRepoAidlcVersion(project(['copilot']))).toBe('2.10.0');
   });
 
   it('GraphDataCollector reads the copilot stage graph', async () => {

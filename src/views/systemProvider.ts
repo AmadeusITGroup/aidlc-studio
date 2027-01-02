@@ -3,9 +3,12 @@ import { compareFullVersion, isComparableVersion, UpdateChecker, VersionInfo } f
 import { RuleLoader } from '../services/ruleLoader';
 import { BunInstaller } from '../services/bunInstaller';
 import { GitInstaller } from '../services/gitInstaller';
-import { readRepoAidlcVersion } from '../services/repoVersionReader';
+import { readRepoFrameworkVersion, REPO_VERSION_FILE_RELPATH } from '../services/repoVersionReader';
 import { variantNeedsBun } from '../services/variants';
 import { harnessDisplayName, InstalledHarness, installsDisplayName } from '../services/harnessLayout';
+
+/** The numeric x.y.z part of a version; a variant build suffix (e.g. Amadeus `-1a.…`) is dropped. */
+const coreVersion = (v: string): string => v.match(/\d+\.\d+\.\d+/)?.[0] ?? v;
 import { DoctorCheck, DoctorResult } from '../services/doctorParser';
 import {
   lastDoctorResult,
@@ -45,6 +48,8 @@ export class SystemProvider implements vscode.TreeDataProvider<SystemItem> {
   private gitVersion: string | null = null;
   private versionInfo: VersionInfo | null = null;
   private repoVersion: string | null = null;
+  /** Engine-dir-relative file the workspace framework version was read from. */
+  private repoVersionSource: string | null = null;
   /** undefined = not loaded yet; null = no framework data dir; empty plugins = none composed. */
   private plugins: PluginInventory | null | undefined = undefined;
 
@@ -138,11 +143,14 @@ export class SystemProvider implements vscode.TreeDataProvider<SystemItem> {
       this.versionInfo = null;
     }
 
-    // Row B — per-repo framework-rules version from <engine dir>/tools/aidlc-version.ts.
-    // Independent of the installed CLI; read as text (never executed). Swallow
-    // failures → null (rendered as "Not configured").
+    // Row B — the framework version installed in this workspace: the install stamp
+    // (<engine dir>/tools/data/aidlc-stamp.json), else the manifest, else the legacy
+    // tools/aidlc-version.ts. Independent of the installed CLI; read as text (never
+    // executed). Swallow failures → null (rendered as "Not configured").
     const workspaceUri = vscode.workspace.workspaceFolders?.[0]?.uri;
-    this.repoVersion = workspaceUri ? await readRepoAidlcVersion(workspaceUri, this.install?.engineDir) : null;
+    const framework = workspaceUri ? await readRepoFrameworkVersion(workspaceUri, this.install?.engineDir) : null;
+    this.repoVersion = framework?.version ?? null;
+    this.repoVersionSource = framework?.source ?? null;
 
     await this.updateSetupContext();
     this.refresh();
@@ -195,8 +203,23 @@ export class SystemProvider implements vscode.TreeDataProvider<SystemItem> {
     if (!current || !framework || !isComparableVersion(current) || !isComparableVersion(framework)) {
       return null;
     }
-    const core = (v: string) => v.match(/\d+\.\d+\.\d+/)?.[0] ?? v;
-    return compareFullVersion(core(framework), core(current)) > 0 ? { current, framework } : null;
+    return compareFullVersion(coreVersion(framework), coreVersion(current)) > 0 ? { current, framework } : null;
+  }
+
+  /**
+   * The installed CLI is newer than the workspace's framework, so refreshing the
+   * workspace (`aidlc config`) brings it up to the CLI's release. As above, only
+   * the numeric versions are compared.
+   */
+  private get workspaceBehindCli(): { framework: string; cli: string } | null {
+    const current = this.versionInfo?.cliAbsent ? null : this.versionInfo?.currentVersion;
+    const framework = this.setupConfigured ? this.repoVersion : null;
+    if (!current || !framework || !isComparableVersion(current) || !isComparableVersion(framework)) {
+      return null;
+    }
+    return compareFullVersion(coreVersion(current), coreVersion(framework)) > 0
+      ? { framework, cli: coreVersion(current) }
+      : null;
   }
 
   getTreeItem(element: SystemItem): vscode.TreeItem {
@@ -426,9 +449,9 @@ export class SystemProvider implements vscode.TreeDataProvider<SystemItem> {
     return item;
   }
 
-  /** Where this project's version constant lives (the installed harness's engine dir). */
+  /** Where this project's framework version was read from (the installed harness's engine dir). */
   private versionFilePath(): string {
-    return `${this.install?.engineDir ?? '<engine dir>'}/tools/aidlc-version.ts`;
+    return `${this.install?.engineDir ?? '<engine dir>'}/${this.repoVersionSource ?? REPO_VERSION_FILE_RELPATH}`;
   }
 
   private buildSetupItem(): SystemItem {
@@ -824,6 +847,19 @@ export class SystemProvider implements vscode.TreeDataProvider<SystemItem> {
   // <engine dir>/tools/aidlc-version.ts (the AIDLC_VERSION constant). This answers a
   // different question from the installed CLI and can legitimately differ.
   private buildRepoVersionItem(): SystemItem {
+    const behind = this.workspaceBehindCli;
+    if (this.repoVersion && behind) {
+      const item = new SystemItem(
+        'AIDLC Framework',
+        `${this.repoVersion} (${behind.cli} available)`,
+        rowIcon('tag', 'info'),
+        'system-repo-version-update'
+      );
+      item.tooltip = new vscode.MarkdownString(
+        `**AIDLC Framework: \`${this.repoVersion}\`, update available**\n\nThe installed CLI is \`${behind.cli}\`, newer than the framework in this workspace (read from \`${this.versionFilePath()}\`).\n\nClick **Refresh AIDLC Workspace** on this row to update the workspace to the CLI's release (\`aidlc config\`). It shows what would change first, and files you edited are kept.`
+      );
+      return item;
+    }
     if (this.repoVersion) {
       const item = new SystemItem(
         'AIDLC Framework',
@@ -832,7 +868,7 @@ export class SystemProvider implements vscode.TreeDataProvider<SystemItem> {
         'system-repo-version'
       );
       item.tooltip = new vscode.MarkdownString(
-        `**AIDLC Framework: \`${this.repoVersion}\`**\n\nThe AIDLC framework-rules version configured in this repo (\`AIDLC_VERSION\` in \`${this.versionFilePath()}\`).\n\nThis is the version of the rules in this project — distinct from the installed CLI in the Machine section. The two can differ; Machine Health warns when this framework is newer than the CLI.\n\nTo refresh this workspace against the installed CLI (\`aidlc config\`), use the button on this row.`
+        `**AIDLC Framework: \`${this.repoVersion}\`**\n\nThe AIDLC framework version installed in this workspace (read from \`${this.versionFilePath()}\`).\n\nThis is distinct from the installed CLI in the Machine section. This row shows an update when the CLI is newer, and Machine Health warns when this framework is newer than the CLI.\n\nTo refresh this workspace against the installed CLI (\`aidlc config\`), use the button on this row.`
       );
       return item;
     }
@@ -844,7 +880,7 @@ export class SystemProvider implements vscode.TreeDataProvider<SystemItem> {
       'system-repo-version-na'
     );
     item.tooltip = new vscode.MarkdownString(
-      '**No repo framework-rules version.**\n\nThis repo has no readable `' + this.versionFilePath() + '` (`AIDLC_VERSION` constant). This is distinct from the installed CLI in the Machine section.\n\nRun **Set Up AIDLC Workspace** from the Setup row above to configure this workspace.'
+      '**No AIDLC framework version in this workspace.**\n\nNone of `' + (this.install?.engineDir ?? '<engine dir>') + '/tools/data/aidlc-stamp.json`, `aidlc-manifest.json` or `tools/aidlc-version.ts` has a readable version. This is distinct from the installed CLI in the Machine section.\n\nRun **Set Up AIDLC Workspace** from the Setup row above to configure this workspace.'
     );
     return item;
   }

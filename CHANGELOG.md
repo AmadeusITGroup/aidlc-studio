@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.4] - 2027-01-02
+### Fixed
+- The AIDLC Framework row in the System view now shows the framework version
+  that is actually installed in the workspace, read from the install stamp.
+  A workspace upgraded from 2.5 could show an old version such as 2.5.67.
+- When the installed CLI is newer than the workspace framework, the AIDLC
+  Framework row now says so, for example "2.10.0 (2.11.4 available)", and its
+  Refresh AIDLC Workspace button updates the workspace to the CLI's release.
+
 ## [1.0.3] - 2027-01-01
 ### Security
 - Resolved the open Dependabot alerts for `minimatch` (GHSA-g3hv-75wg-m249,

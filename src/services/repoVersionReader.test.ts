@@ -1,14 +1,29 @@
 import { describe, expect, it, vi } from 'vitest';
 
 // The module under test imports `vscode` for its thin fs wrapper; the pure
-// parser itself needs none of it. Stub `vscode` so the module resolves under
-// vitest (which has no `vscode` runtime), then exercise the pure parser.
+// parsers need none of it. Stub `vscode` with an in-memory file map so both the
+// parsers and the reader can be exercised under vitest (which has no `vscode`).
+const files = vi.hoisted(() => new Map<string, string>());
 vi.mock('vscode', () => ({
   Uri: { joinPath: (base: { path: string }, ...parts: string[]) => ({ path: [base.path, ...parts].join('/') }) },
-  workspace: { fs: { readFile: async () => { throw new Error('ENOENT'); } } },
+  workspace: {
+    fs: {
+      readFile: async (uri: { path: string }) => {
+        const text = files.get(uri.path);
+        if (text === undefined) { throw new Error('ENOENT'); }
+        return Buffer.from(text, 'utf-8');
+      },
+    },
+  },
 }));
+vi.mock('./harnessLayout', () => ({ resolveEngineDir: async () => '.kiro' }));
 
-import { parseRepoAidlcVersion } from './repoVersionReader';
+import {
+  parseFrameworkVersionJson, parseRepoAidlcVersion, readRepoAidlcVersion, readRepoFrameworkVersion,
+} from './repoVersionReader';
+
+const ws = { path: '/ws' } as never;
+const stamp = (v: string) => JSON.stringify({ schemaVersion: 1, frameworkVersion: v, distribution: 'kiro-ide' });
 
 describe('parseRepoAidlcVersion', () => {
   it('parses a well-formed double-quoted constant', () => {
@@ -29,9 +44,7 @@ describe('parseRepoAidlcVersion', () => {
   });
 
   it('parses a pre-release / suffixed value', () => {
-    expect(parseRepoAidlcVersion('export const AIDLC_VERSION = "2.10.0-1a.1.1.0";')).toBe(
-      '2.10.0-1a.1.1.0'
-    );
+    expect(parseRepoAidlcVersion('export const AIDLC_VERSION = "2.10.0-1a.1.1.0";')).toBe('2.10.0-1a.1.1.0');
   });
 
   it('returns null when there is no AIDLC_VERSION export', () => {
@@ -46,5 +59,51 @@ describe('parseRepoAidlcVersion', () => {
 
   it('returns null for empty input', () => {
     expect(parseRepoAidlcVersion('')).toBeNull();
+  });
+});
+
+describe('parseFrameworkVersionJson', () => {
+  it('reads frameworkVersion from an install stamp or manifest', () => {
+    expect(parseFrameworkVersionJson(stamp('2.10.0'))).toBe('2.10.0');
+    expect(parseFrameworkVersionJson(stamp(' 2.11.4-1a.1.1.0 '))).toBe('2.11.4-1a.1.1.0');
+  });
+
+  it('returns null for invalid JSON, a missing field or a non-version value', () => {
+    expect(parseFrameworkVersionJson('{ not json')).toBeNull();
+    expect(parseFrameworkVersionJson('{}')).toBeNull();
+    expect(parseFrameworkVersionJson(JSON.stringify({ frameworkVersion: 'latest' }))).toBeNull();
+    expect(parseFrameworkVersionJson(JSON.stringify({ frameworkVersion: 2 }))).toBeNull();
+    expect(parseFrameworkVersionJson('null')).toBeNull();
+    expect(parseFrameworkVersionJson('')).toBeNull();
+  });
+});
+
+describe('readRepoFrameworkVersion', () => {
+  const legacy = 'export const AIDLC_VERSION = "2.5.67";';
+
+  it('prefers the install stamp over a stale aidlc-version.ts (a workspace upgraded from 2.5)', async () => {
+    files.clear();
+    files.set('/ws/.kiro/tools/data/aidlc-stamp.json', stamp('2.10.0'));
+    files.set('/ws/.kiro/tools/data/aidlc-manifest.json', stamp('2.9.0'));
+    files.set('/ws/.kiro/tools/aidlc-version.ts', legacy);
+    expect(await readRepoFrameworkVersion(ws)).toEqual({ version: '2.10.0', source: 'tools/data/aidlc-stamp.json' });
+    expect(await readRepoAidlcVersion(ws)).toBe('2.10.0');
+  });
+
+  it('falls back to the manifest, then to aidlc-version.ts', async () => {
+    files.clear();
+    files.set('/ws/.kiro/tools/data/aidlc-stamp.json', '{ broken');
+    files.set('/ws/.kiro/tools/data/aidlc-manifest.json', stamp('2.10.0'));
+    files.set('/ws/.kiro/tools/aidlc-version.ts', legacy);
+    expect(await readRepoFrameworkVersion(ws)).toEqual({ version: '2.10.0', source: 'tools/data/aidlc-manifest.json' });
+    files.delete('/ws/.kiro/tools/data/aidlc-manifest.json');
+    expect(await readRepoFrameworkVersion(ws)).toEqual({ version: '2.5.67', source: 'tools/aidlc-version.ts' });
+  });
+
+  it('uses the given engine dir and returns null when nothing is readable', async () => {
+    files.clear();
+    files.set('/ws/.aidlc/tools/data/aidlc-stamp.json', stamp('2.11.4'));
+    expect(await readRepoAidlcVersion(ws, '.aidlc')).toBe('2.11.4');
+    expect(await readRepoAidlcVersion(ws, '.kiro')).toBeNull();
   });
 });
